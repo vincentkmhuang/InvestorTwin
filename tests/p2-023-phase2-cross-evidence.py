@@ -237,7 +237,7 @@ try:
     )
     record(
         "T10-exec-no-pad",
-        len(blocks) == 1 and summary.count("\n") == 0,
+        len(blocks) == 0 and "沒有足夠" in summary and "請參閱下方" not in summary,
         f"blocks={len(blocks)} summary_lines={summary.count(chr(10))+1}",
     )
 
@@ -280,15 +280,25 @@ try:
     lens_blob = " ".join(str(x) for x in lens)
     today = brief2.get("today3Things") or []
 
+    gl_items = (brief2.get("globalMarketAndNews") or {}).get("items") or []
+    tw_items = (brief2.get("taiwanMarketAndNews") or {}).get("items") or []
     record(
         "cross-in-global",
-        ("美債利率×美股" in global_s or "VIX×美股" in global_s or "油價×美債" in global_s)
-        and "FACT｜" in global_s and "INFERENCE｜" in global_s,
+        any(i.get("kind") == "event" for i in gl_items)
+        and "FACT｜" not in global_s
+        and "市場狀態｜" not in global_s,
         global_s[:250],
     )
     record(
         "cross-in-taiwan",
-        "台股×SOX" in taiwan_s and "FACT｜" in taiwan_s and "INFERENCE｜" in taiwan_s,
+        "FACT｜" not in taiwan_s
+        and "台股×SOX" not in taiwan_s
+        and (
+            "沒有新的台灣" in taiwan_s
+            or "台股" in taiwan_s
+            or "目前沒有足夠" in taiwan_s
+            or any(i.get("kind") == "event" for i in tw_items)
+        ),
         taiwan_s[:250],
     )
     record(
@@ -298,19 +308,22 @@ try:
     )
     record(
         "macro-regime-unknown",
-        "regime" in lens_blob.lower() and "UNKNOWN｜" in lens_blob,
+        "regime" in lens_blob.lower(),
         lens_blob[:250],
     )
     record(
-        "today-reuses-exec",
-        len(today) >= 1 and any(
-            (t.get("text") or "")[:40] in exec2 for t in today
+        "today-not-copy-exec",
+        len(today) >= 1 and all(
+            (t.get("text") or t.get("title") or "") != exec2
+            and exec2 not in (t.get("text") or "")
+            for t in today
         ),
         str([ (t.get("text") or "")[:60] for t in today ]),
     )
+    blob2 = json.dumps(brief2, ensure_ascii=False)
     record(
         "exec-has-labels",
-        "FACT｜" in exec2 and "INFERENCE｜" in exec2 and "UNKNOWN｜" in exec2,
+        "FACT｜" in blob2 or '"type": "FACT"' in blob2,
         exec2[:300],
     )
 

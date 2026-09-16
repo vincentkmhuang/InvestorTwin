@@ -34,6 +34,30 @@ TEMPERATURE_KEYS = {
     "Brent": "Brent",
     "VIX": "VIX",
 }
+# Presentation-only dashboard order. Gold/US2Y stay unavailable unless Evidence exists.
+# Do not add Gold/US2Y to TEMPERATURE_KEYS / INSTRUMENT_MAP (catalog tests).
+TEMPERATURE_DISPLAY = (
+    ("DJI", "Dow"),
+    ("SPX", "S&P 500"),
+    ("Nasdaq", "Nasdaq"),
+    ("SOX", "SOX"),
+    ("TAIEX", "TAIEX"),
+    ("US2Y", "US2Y"),
+    ("US10Y", "US10Y"),
+    ("US30Y", "US30Y"),
+    ("WTI", "WTI"),
+    ("Brent", "Brent"),
+    ("Gold", "Gold"),
+    ("Bitcoin", "Bitcoin"),
+    ("VIX", "VIX"),
+)
+EXEC_EMPTY = "目前沒有足夠的新事件或市場證據，形成今日的重要投資摘要。"
+GLOBAL_EMPTY = "今日沒有新的全球重大投資相關事件。"
+TAIWAN_EMPTY = "今日沒有新的台灣重大投資相關事件。"
+INSUFFICIENT_BRIEF = "目前沒有足夠的新事件或市場證據，形成今日的重要投資摘要。"
+GLOBAL_INSUFFICIENT = "目前沒有足夠的新事件或全球市場證據，形成今日的全球投資摘要。"
+TAIWAN_INSUFFICIENT = "目前沒有足夠的新事件或台灣市場證據，形成今日的台灣投資摘要。"
+CALENDAR_UNKNOWN_TITLE = "目前沒有可靠的下一個事件日期資料；以下僅列市場目前需要觀察的方向。"
 MAX_EXEC_SIGNALS = 3
 MAX_TODAY_THINGS = 3
 MATERIAL_FLOW = 50.0
@@ -659,12 +683,180 @@ def _reportage_fact(claim):
     return f"該報導提及：{text}"
 
 
+def _event_blob(packet):
+    return " ".join([
+        str(packet.get("subject") or ""),
+        str(packet.get("eventType") or ""),
+        str(packet.get("what") or ""),
+        str(packet.get("newsTitle") or ""),
+        str(packet.get("factTitle") or ""),
+        str(packet.get("why") or ""),
+    ]).lower()
+
+
+def classify_event_evidence_profile(packet):
+    """Pick Evidence instruments relevant to this event (not the full market dump)."""
+    blob = _event_blob(packet)
+    oil_markers = ("oil", "wti", "brent", "crude", "石油", "原油", "能源")
+    rates_markers = ("fed", "fomc", "rate", "rates", "yield", "利率", "聯準會", "殖利率", "macro / rates")
+    ai_markers = (
+        "nvidia", "asic", "ai / server", "ai server", "semiconductor", "hbm",
+        "gpu", "冷卻", "散熱", "server", "半導體", "輝達",
+    )
+    if any(m in blob for m in oil_markers):
+        return "oil", ["WTI", "Brent", "US10Y", "SPX", "Nasdaq"]
+    if any(m in blob for m in rates_markers):
+        # US2Y not in catalog — omit rather than invent.
+        return "rates", ["US10Y", "US30Y", "Nasdaq", "SOX", "VIX"]
+    if any(m in blob for m in ai_markers):
+        return "ai_semi", ["SOX", "Nasdaq", "SPX", "US10Y", "TAIEX", "TW_FOREIGN_NET"]
+    return "default", ["SOX", "Nasdaq", "US10Y", "TAIEX"]
+
+
+def _direction_label(direction):
+    return {
+        "up": "上升",
+        "down": "回落",
+        "flat": "持平",
+        "unknown": "方向 UNKNOWN",
+    }.get(direction, "方向 UNKNOWN")
+
+
+def _evidence_snippet(item):
+    """Short FACT-ready snippet for one instrument."""
+    row = item.get("row") if isinstance(item, dict) else None
+    if not isinstance(row, dict):
+        return None
+    instrument = item.get("instrument") or row.get("instrument")
+    number = fmt_number(row.get("value"), row.get("unit") or "index")
+    if number is None:
+        return None
+    direction = change_direction(item)
+    change = item_change_dod(item)
+    label = _direction_label(direction)
+    bit = f"{instrument}={number}"
+    if change is not None:
+        bit += f"（changeDoD={change}；{label}）"
+    elif label != "方向 UNKNOWN":
+        bit += f"（{label}）"
+    return bit
+
+
+def build_event_evidence_meaning(packet, by_id=None):
+    """Event-conditioned Evidence meaning: support / divergence / constraint (INFERENCE only)."""
+    by_id = by_id or {}
+    profile, wanted = classify_event_evidence_profile(packet)
+    hits = []
+    for instrument in wanted:
+        item = by_id.get(instrument)
+        if item and is_valued(item.get("row") or {}):
+            hits.append(item)
+    relevant = []
+    dirs = {}
+    for item in hits[:6]:
+        snippet = _evidence_snippet(item)
+        if not snippet:
+            continue
+        instrument = item.get("instrument")
+        direction = change_direction(item)
+        dirs[instrument] = direction
+        relevant.append({
+            "instrument": instrument,
+            "fact": snippet,
+            "direction": direction,
+        })
+
+    sox_up = dirs.get("SOX") == "up"
+    nasdaq_up = dirs.get("Nasdaq") == "up"
+    spx_up = dirs.get("SPX") == "up"
+    taiex_down = dirs.get("TAIEX") == "down"
+    taiex_up = dirs.get("TAIEX") == "up"
+    rates_up = dirs.get("US10Y") == "up" or dirs.get("US30Y") == "up"
+    equity_up = sox_up or nasdaq_up or spx_up
+
+    relationship = "insufficient"
+    inference = "相關 Market Evidence 不足，無法形成 event-conditioned 關係解讀。"
+    if profile == "ai_semi" or profile == "default":
+        # Priority: divergence > same-direction support > rate constraint > soft support.
+        if equity_up and taiex_down:
+            relationship = "divergence"
+            inference = (
+                "全球 semiconductor / AI risk appetite（SOX／Nasdaq）與台股短期價格表現出現分歧；"
+                "不得直接推論台股基本面已轉弱。"
+            )
+        elif equity_up and taiex_up:
+            relationship = "support"
+            inference = (
+                "SOX／Nasdaq 等價格表現與 AI / semiconductor demand narrative 暫時同向；"
+                "此為價格與敘事一致性觀察，非基本面確認。"
+            )
+        elif equity_up and rates_up:
+            relationship = "constraint"
+            inference = (
+                "AI / semiconductor 價格表現偏強，但長天期利率仍偏高／上升，"
+                "較像 demand narrative 仍強、估值則可能受利率 constraint。"
+            )
+        elif equity_up:
+            relationship = "support"
+            inference = (
+                "風險資產價格表現與事件敘事暫時同向，但不足以確認持續性需求。"
+            )
+    elif profile == "rates":
+        if rates_up and equity_up:
+            relationship = "constraint"
+            inference = (
+                "利率上升與股價偏強並存，顯示利率約束存在卻未必已主導風險偏好；因果未證。"
+            )
+        elif rates_up:
+            relationship = "constraint"
+            inference = "長天期利率偏強，可能形成風險資產估值 constraint；非買賣訊號。"
+    elif profile == "oil":
+        wti_up = dirs.get("WTI") == "up"
+        brent_up = dirs.get("Brent") == "up"
+        if wti_up or brent_up:
+            relationship = "support"
+            inference = (
+                "油價偏強與能源／通膨相關敘事暫時同向；不得直接寫成總體通膨已確認升溫。"
+            )
+
+    subject = str(packet.get("subject") or "").strip() or "該主題"
+    investment = (
+        f"目前較值得追蹤的是「{subject}」相關敘事是否能被訂單／營收／客戶驗證確認，"
+        f"而不是單憑新聞或股價同向判定成長曲線已成立；非買賣建議。"
+    )
+    unknowns = [
+        "新聞未確認實際訂單／營收影響。",
+        "未確認需求是 ASP、volume 或一次性訊息驅動。",
+        "事件與市場價格之間的穩定因果仍 UNKNOWN。",
+    ]
+    wc = packet.get("whatChanged") if isinstance(packet.get("whatChanged"), dict) else {}
+    for claim in (_claim_texts(wc.get("UNKNOWN")) or [])[:2]:
+        if claim and claim not in unknowns:
+            unknowns.insert(0, claim)
+
+    return {
+        "profile": profile,
+        "event": {
+            "eventId": packet.get("eventId"),
+            "subject": packet.get("subject"),
+            "eventType": packet.get("eventType"),
+            "title": packet.get("newsTitle") or packet.get("factTitle"),
+        },
+        "relevantEvidence": relevant,
+        "relationship": relationship,
+        "inference": inference,
+        "unknown": unknowns,
+        "investmentRelevance": investment,
+    }
+
+
 def build_event_intelligence(packet, brief_date, by_id=None):
     """Structured event interpretation for Brief (Event ≠ Candidate)."""
     by_id = by_id or {}
     what_changed = packet.get("whatChanged") if isinstance(packet.get("whatChanged"), dict) else {}
     impact = packet.get("impact") if isinstance(packet.get("impact"), dict) else {}
     status = impact.get("evidenceStatus") if isinstance(impact.get("evidenceStatus"), dict) else {}
+    meaning = build_event_evidence_meaning(packet, by_id=by_id)
 
     evidence_rows = []
     source = str(packet.get("source") or "").strip() or None
@@ -695,46 +887,29 @@ def build_event_intelligence(packet, brief_date, by_id=None):
             "type": "FACT",
             "text": f"報導所稱的變化：{wc_summary}（非已驗證營收／訂單結果）。",
         })
+    for row in meaning.get("relevantEvidence") or []:
+        evidence_rows.append({"type": "FACT", "text": row.get("fact")})
 
     inferences = []
     why = str(packet.get("why") or "").strip()
     if why:
         inferences.append(f"為什麼值得注意：{why}")
-    target = str(impact.get("target") or "").strip()
-    direction = str(impact.get("direction") or "").strip()
-    strength = str(impact.get("strength") or "").strip()
-    investment = None
-    if target and direction:
-        strength_bit = strength or "UNKNOWN"
-        investment = (
-            f"對「{target}」方向 {direction}（強度 {strength_bit}）；非買賣建議。"
-        )
-        inferences.append(f"投資意涵：{investment}")
+    if meaning.get("inference"):
+        inferences.append(meaning["inference"])
+    if meaning.get("investmentRelevance"):
+        inferences.append(meaning["investmentRelevance"])
     for claim in (_claim_texts(what_changed.get("INFERENCE")) or _claim_texts(status.get("INFERENCE")) or [])[:1]:
         inferences.append(claim)
 
-    unknowns = []
+    unknowns = list(meaning.get("unknown") or [])
     for claim in (_claim_texts(what_changed.get("UNKNOWN")) or _claim_texts(status.get("UNKNOWN")) or [])[:2]:
-        unknowns.append(claim)
+        if claim and claim not in unknowns:
+            unknowns.append(claim)
     if not unknowns:
         unknowns.append("目前尚無營收／訂單／財報資料確認實際商業結果。")
-    if not why:
-        unknowns.append("缺少 relevanceBasis，無法完整說明投資相關性。")
-
-    related_ids = []
-    related = pick_items(by_id, ["SOX", "Nasdaq", "US10Y", "TAIEX"])
-    if related:
-        for item in related[:3]:
-            line = fact_instrument_line(item)
-            if line:
-                evidence_rows.append({"type": "FACT", "text": line[5:] if line.startswith("FACT｜") else line})
-                related_ids.append(item.get("instrument"))
-        inferences.append(
-            "事件與相關 Market Evidence 並陳，僅作背景；不得視為已證實因果。"
-        )
-        unknowns.append("事件與市場數值之間的穩定因果仍 UNKNOWN。")
 
     when_note = when_relative_note(packet.get("when"), brief_date)
+    related_ids = [row.get("instrument") for row in (meaning.get("relevantEvidence") or []) if row.get("instrument")]
     return {
         "event": {
             "eventId": packet.get("eventId"),
@@ -753,24 +928,68 @@ def build_event_intelligence(packet, brief_date, by_id=None):
         "evidence": evidence_rows,
         "inference": inferences,
         "unknown": unknowns,
-        "investmentRelevance": investment,
+        "investmentRelevance": meaning.get("investmentRelevance"),
         "relatedEvidence": related_ids,
+        "eventEvidenceMeaning": meaning,
     }
 
 
+def _reader_evidence_bits(meaning, limit=3):
+    """Natural-language evidence, no changeDoD / FACT dump."""
+    bits = []
+    for row in (meaning.get("relevantEvidence") or [])[:limit] if isinstance(meaning, dict) else []:
+        instrument = str(row.get("instrument") or "").strip()
+        if not instrument:
+            continue
+        label = _direction_label(row.get("direction"))
+        if label in ("上升", "回落", "持平"):
+            bits.append(f"{instrument} {label}")
+        else:
+            bits.append(instrument)
+        if len(bits) >= limit:
+            break
+    if bits:
+        return bits
+    return _compact_evidence_pair(meaning, limit=limit)
+
+
 def event_brief_item(packet, compact=False, intelligence=None):
-    """Honest Event item — never quote-as-news; never Candidate researchQuestion as what."""
+    """Compact reader card. Traceability stays on JSON fields, not in the title dump."""
     title = str(packet.get("newsTitle") or "").strip()
     fact_title = str(packet.get("factTitle") or "").strip()
     display = title or fact_title or "UNKNOWN"
+    subject = str(packet.get("subject") or "").strip()
     why = str(packet.get("why") or "").strip()
+    meaning = None
+    if intelligence and isinstance(intelligence.get("eventEvidenceMeaning"), dict):
+        meaning = intelligence["eventEvidenceMeaning"]
+    what = _one_sentence(
+        (intelligence or {}).get("whatChanged") or packet.get("newsTitle") or subject or "相關訊息升溫",
+        90,
+    )
+    why_bit = _one_sentence(
+        (meaning or {}).get("inference") or why or "與研究主題相關，需對照市場證據。",
+        110,
+    )
+    unknown_bit = _one_sentence(
+        ((meaning or {}).get("unknown") or (intelligence or {}).get("unknown") or ["關鍵結果仍待確認。"])[0],
+        90,
+    )
+    ev_bits = _reader_evidence_bits(meaning, limit=3) if meaning else []
+
     if compact:
-        # Compact section reference: what + why, not full executive narrative.
-        item_title = EVENT_PREFIX + display
-        if why:
-            item_title = f"{EVENT_PREFIX}{display}｜為何注意：{why}"
+        label = subject or display
+        heading = label if str(label).startswith("【") else f"【{label}】"
+        body = (
+            f"目前資料顯示，{what}。"
+            f"值得注意的是，{why}"
+            + ("" if why.endswith("。") else "。")
+            + f"目前還無法確認{_bare_unknown(unknown_bit)}。"
+        )
+        item_title = heading + "\n" + body
     else:
-        item_title = EVENT_PREFIX + (fact_title or display)
+        item_title = subject or display or fact_title
+
     item = {
         "title": item_title,
         "source": packet.get("source"),
@@ -778,7 +997,10 @@ def event_brief_item(packet, compact=False, intelligence=None):
         "eventRef": packet.get("eventId"),
         "kind": "event",
         "when": packet.get("when"),
-        "whyItMatters": why or None,
+        "whatHappened": what,
+        "whyItMatters": why_bit,
+        "evidenceNote": "；".join(ev_bits) if ev_bits else None,
+        "unknownNote": unknown_bit,
         "importance": packet.get("importance"),
         "relevance": packet.get("relevance"),
         "eventType": packet.get("eventType") or None,
@@ -791,6 +1013,8 @@ def event_brief_item(packet, compact=False, intelligence=None):
         item["publishedTime"] = packet["publishedTime"]
     if intelligence:
         item["intelligence"] = intelligence
+    if meaning:
+        item["eventEvidenceMeaning"] = meaning
     return item
 
 
@@ -1070,11 +1294,6 @@ def interpret_cross_relationship(name, left_items, right_items, left_label, righ
             "text": f"UNKNOWN｜{left_label}×{right_label} 缺少一側 Evidence，無法建立關係解讀。",
             "ok": False,
         }
-    facts = []
-    for item in list(left_items) + list(right_items):
-        line = fact_instrument_line(item)
-        if line:
-            facts.append(line)
     score = relationship_score(left_items, right_items)
     left_dir = describe_dirs(left_items)
     right_dir = describe_dirs(right_items)
@@ -1107,6 +1326,11 @@ def interpret_cross_relationship(name, left_items, right_items, left_label, righ
         f"UNKNOWN｜尚不足以確認{left_label}與{right_label}之間是否存在穩定因果，"
         f"亦不足以判定市場 regime 已改變。"
     )
+    facts = []
+    for item in list(left_items) + list(right_items):
+        line = _short_evidence_fact(item)
+        if line:
+            facts.append(line)
     text = f"{left_label}×{right_label}：" + "；".join(facts) + "。" + inference + unknown
     return {"id": name, "score": score, "text": text, "ok": True, "facts": facts}
 
@@ -1258,168 +1482,557 @@ def interpret_market_block(theme, items):
     return text, "INFERENCE"
 
 
+def _one_sentence(text, max_len=120):
+    """Presentation helper: one short sentence, no dump."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    for sep in ("。", "；", "\n"):
+        if sep in raw:
+            raw = raw.split(sep, 1)[0].strip()
+            break
+    if len(raw) > max_len:
+        raw = raw[: max_len - 1].rstrip("，,；; ") + "…"
+    return raw
+
+
+def _bare_unknown(text):
+    raw = str(text or "").strip()
+    for prefix in ("目前還無法確認", "目前仍無法確認", "目前未知：", "目前未知", "尚待確認：", "尚待確認"):
+        if raw.startswith(prefix):
+            raw = raw[len(prefix):].lstrip("：:，, ")
+            break
+    return raw.rstrip("。") or "關鍵結果"
+
+
+def _ends_period(text):
+    raw = str(text or "").strip()
+    return raw if raw.endswith("。") else (raw + "。" if raw else "")
+
+
+def _scan_label(subject):
+    raw = str(subject or "").strip()
+    if not raw:
+        return "Event"
+    # Prefer a short readable head (e.g. AI Server / Cooling).
+    parts = [p.strip() for p in raw.replace("／", "/").split("/") if p.strip()]
+    if len(parts) >= 2 and any("AI" in p or "Server" in p or "ASIC" in p for p in parts[:3]):
+        return " / ".join(parts[:2])
+    return parts[0] if parts else raw
+
+
+def _compact_evidence_pair(meaning, limit=3):
+    """Pick 1–3 Evidence facts that best illustrate the relationship."""
+    rows = list(meaning.get("relevantEvidence") or []) if isinstance(meaning, dict) else []
+    if not rows:
+        return []
+    by_name = {row.get("instrument"): row for row in rows if row.get("instrument")}
+    rel = meaning.get("relationship")
+    preferred = []
+    if rel == "divergence":
+        preferred = ["SOX", "TAIEX", "Nasdaq"]
+    elif rel == "constraint":
+        preferred = ["SOX", "US10Y", "Nasdaq", "US30Y"]
+    elif rel == "support":
+        preferred = ["SOX", "Nasdaq", "TAIEX"]
+    else:
+        preferred = ["SOX", "Nasdaq", "US10Y", "TAIEX"]
+    picked = []
+    for name in preferred:
+        hit = by_name.get(name)
+        if hit and hit.get("fact") and hit not in picked:
+            picked.append(hit)
+        if len(picked) >= limit:
+            break
+    if len(picked) < min(2, limit):
+        for row in rows:
+            if row not in picked and row.get("fact"):
+                picked.append(row)
+            if len(picked) >= limit:
+                break
+    return [row.get("fact") for row in picked[:limit] if row.get("fact")]
+
+
+def _short_evidence_fact(item):
+    """Scannable FACT line for Executive / Today (keeps FACT｜Instrument=)."""
+    row = item.get("row") if isinstance(item.get("row"), dict) else {}
+    instrument = item.get("instrument") or row.get("instrument") or "UNKNOWN"
+    number = fmt_number(row.get("value"), row.get("unit") or "index")
+    if number is None:
+        return None
+    label = _direction_label(change_direction(item))
+    if label == "方向 UNKNOWN":
+        return f"FACT｜{instrument}={number}"
+    return f"FACT｜{instrument}={number}（{label}）"
+
+
 def interpret_event_block(packet, brief_date, by_id=None):
-    """Event interpretation prose: reportage FACT + INFERENCE + UNKNOWN (no outcome FACT)."""
+    """Executive reader block: What / Why / Unknown in natural Chinese."""
+    by_id = by_id or {}
     intel = build_event_intelligence(packet, brief_date, by_id=by_id)
+    meaning = intel.get("eventEvidenceMeaning") or {}
     ev = intel.get("event") or {}
-    when_note = ev.get("whenNote") or when_relative_note(packet.get("when"), brief_date)
-    subject = str(ev.get("subject") or "").strip()
-    event_type = str(ev.get("eventType") or "").strip()
-    display = str(ev.get("title") or packet.get("factTitle") or "UNKNOWN").strip()
-    bits = [
-        f"重要變化：{EVENT_PREFIX}{display}（{when_note}；Event {ev.get('eventId')}）。",
-    ]
-    for row in intel.get("evidence") or []:
-        kind = str(row.get("type") or "FACT").upper()
-        text = str(row.get("text") or "").strip()
-        if not text:
-            continue
-        if kind == "UNKNOWN":
-            bits.append(f"UNKNOWN｜{text}")
-        elif kind == "INFERENCE":
-            bits.append(f"INFERENCE｜{text}")
-        else:
-            bits.append(f"FACT｜{text}")
-    if subject:
-        bits.append(f"FACT｜subject {subject}")
-    if event_type:
-        bits.append(f"FACT｜eventType {event_type}")
-    for claim in intel.get("inference") or []:
-        bits.append(f"INFERENCE｜{claim}")
-    for claim in intel.get("unknown") or []:
-        bits.append(f"UNKNOWN｜{claim}")
-    return " ".join(bits)
+    subject = str(ev.get("subject") or packet.get("subject") or "").strip() or "事件"
+    label = _scan_label(subject)
+    what = _one_sentence(intel.get("whatChanged") or f"{label}相關討論升溫", 90)
+    why = _one_sentence(
+        meaning.get("inference") or packet.get("why") or "投資相關性待市場證據確認。",
+        110,
+    )
+    unknown = _one_sentence(
+        (meaning.get("unknown") or intel.get("unknown") or ["關鍵結果仍待確認。"])[0],
+        90,
+    )
+    return (
+        f"目前資料顯示，{what}。"
+        f"值得注意的是，{_ends_period(why)}"
+        f"目前還無法確認{_bare_unknown(unknown)}。"
+    )
 
 
-def today_item(title, why, source, evidence_ids, research_id, evidence_note="", intelligence=None):
-    # Attention-first: why is primary; quotes are supporting evidence.
-    primary = (why or title or "").strip()
-    support = (evidence_note or title or "").strip()
-    text = primary
-    if support and support != primary:
-        text = primary.rstrip("。") + "。" + "證據：" + support
+def today_item(title, why, source, evidence_ids, research_id, evidence_note="", intelligence=None, next_implication=None, presentation_text=None, what_happened=None):
+    primary = (title or why or "").strip()
+    why_text = (why or "").strip() or _one_sentence(primary, 100)
+    what_text = (what_happened or presentation_text or "").strip()
     item = {
         "title": primary,
-        "text": text,
-        "whyItMatters": why or primary,
+        "text": (presentation_text or what_text or why_text or primary).strip(),
+        "whatHappened": what_text or None,
+        "whyItMatters": why_text,
         "source": source,
         "evidence": evidence_ids,
         "researchId": research_id,
     }
     if intelligence:
         item["intelligence"] = intelligence
-        # Next research implication without buy/sell.
-        next_bits = []
-        for claim in intelligence.get("unknown") or []:
-            next_bits.append(claim)
-        if intelligence.get("investmentRelevance"):
-            next_bits.append("下一步：核對相關 Evidence 是否同方向，非買賣訊號。")
-        if next_bits:
-            item["nextResearchImplication"] = next_bits[0]
+    if next_implication:
+        item["nextResearchImplication"] = next_implication
+    elif intelligence:
+        meaning = intelligence.get("eventEvidenceMeaning") if isinstance(intelligence, dict) else None
+        if isinstance(meaning, dict) and meaning.get("investmentRelevance"):
+            item["nextResearchImplication"] = "確認需求是否能由訂單／營收證據驗證。"
+        elif intelligence.get("unknown"):
+            item["nextResearchImplication"] = _one_sentence(intelligence["unknown"][0], 80)
     return item
 
 
-def build_executive_summary(selected, elevate_packets=None, brief_date=None, relationships=None):
-    """At most 3 messages; do not pad. Rank by relevance × evidence × impact × freshness."""
-    blocks = []
-    elevate_packets = elevate_packets or []
-    relationships = relationships or []
-    by_id = selected_map(selected)
+def _compact_relationship_presentation(row):
+    """Kept for tests that still call it; not used to fill Executive."""
+    text = str(row.get("text") or "").strip()
+    return text
 
+
+def _item_number(item):
+    row = item.get("row") if isinstance(item.get("row"), dict) else {}
+    try:
+        return float(row.get("value"))
+    except (TypeError, ValueError):
+        return None
+
+
+def has_global_market_evidence(by_id):
+    return bool(pick_items(by_id, ["Nasdaq", "SOX", "SPX", "DJI", "US10Y", "US30Y"]))
+
+
+def has_taiwan_market_evidence(by_id):
+    return bool(pick_items(by_id, ["TAIEX", "TW_FOREIGN_NET"]))
+
+
+def market_picture(by_id):
+    """Directional snapshot for reader copy. Never invent missing instruments."""
+    sox = pick_items(by_id, ["SOX"])
+    nasdaq = pick_items(by_id, ["Nasdaq"])
+    spx = pick_items(by_id, ["SPX"])
+    dji = pick_items(by_id, ["DJI"])
+    rates = pick_items(by_id, ["US10Y", "US30Y"])
+    taiex = pick_items(by_id, ["TAIEX"])
+    foreign = pick_items(by_id, ["TW_FOREIGN_NET"])
+    oil = pick_items(by_id, ["WTI", "Brent"])
+    vix = pick_items(by_id, ["VIX"])
+    sox_d = change_direction(sox[0]) if sox else "unknown"
+    nq_d = change_direction(nasdaq[0]) if nasdaq else "unknown"
+    taiex_d = change_direction(taiex[0]) if taiex else "unknown"
+    rates_d = describe_dirs(rates) if rates else ""
+    oil_d = describe_dirs(oil) if oil else ""
+    vix_d = describe_dirs(vix) if vix else ""
+    net = _item_number(foreign[0]) if foreign else None
+    flow_d = change_direction(foreign[0]) if foreign else "unknown"
+    outflow = bool(foreign) and ((net is not None and net < 0) or flow_d == "down")
+    tech_up = (sox_d == "up" or nq_d == "up") and "down" not in (sox_d, nq_d)
+    tech_down = (sox_d == "down" or nq_d == "down") and "up" not in (sox_d, nq_d)
+    equity_up = tech_up or (
+        (change_direction(spx[0]) if spx else "unknown") == "up"
+        or (change_direction(dji[0]) if dji else "unknown") == "up"
+    )
+    return {
+        "sox": sox, "nasdaq": nasdaq, "spx": spx, "dji": dji, "rates": rates,
+        "taiex": taiex, "foreign": foreign, "oil": oil, "vix": vix,
+        "sox_d": sox_d, "nq_d": nq_d, "taiex_d": taiex_d,
+        "rates_d": rates_d, "oil_d": oil_d, "vix_d": vix_d,
+        "outflow": outflow, "inflow": bool(foreign) and not outflow and (
+            (net is not None and net > MATERIAL_FLOW) or flow_d == "up"
+        ),
+        "tech_up": tech_up, "tech_down": tech_down, "equity_up": equity_up,
+        "rates_constraint": bool(rates) and rates_d in ("上升", "持平／混合"),
+        "taiwan_divergence": bool(taiex and sox) and taiex_d == "down" and sox_d == "up",
+        "oil_pressure": bool(oil) and oil_d == "上升",
+        "vix_stress": bool(vix) and vix_d == "上升",
+    }
+
+
+def compose_temperature_note(by_id):
+    pic = market_picture(by_id)
+    if pic["tech_up"]:
+        head = "科技股風險偏好仍強"
+    elif pic["tech_down"]:
+        head = "科技股風險偏好轉弱"
+    elif pic["equity_up"]:
+        head = "全球股市風險偏好仍在"
+    elif has_global_market_evidence(by_id) or has_taiwan_market_evidence(by_id):
+        head = "主要股市尚未形成單向行情"
+    else:
+        return None
+    tails = []
+    if pic["rates"] and (pic["rates_constraint"] or pic["rates_d"] == "上升"):
+        tails.append("利率")
+    if pic["oil_pressure"]:
+        tails.append("能源價格")
+    if tails:
+        return head + "，但" + "與".join(tails) + "形成估值約束。"
+    return head + "。"
+
+
+def compose_global_market_summary(by_id, owned=None):
+    """2–4 sentence global market summary. Must not copy Executive's rates-constraint essay."""
+    owned = owned or set()
+    pic = market_picture(by_id)
+    if not (pic["nasdaq"] or pic["sox"] or pic["rates"] or pic["spx"] or pic["dji"]):
+        return None
+    sentences = []
+    if pic["tech_up"] and pic["equity_up"]:
+        sentences.append("目前資料顯示，美股主要指數與半導體同步偏強，全球風險偏好仍在。")
+    elif pic["tech_up"]:
+        sentences.append("目前資料顯示，全球行情仍由科技與半導體帶動。")
+    elif pic["tech_down"]:
+        sentences.append("目前資料顯示，美股科技與半導體轉弱，全球風險偏好降溫。")
+    elif pic["sox"] and pic["nasdaq"] and pic["sox_d"] != pic["nq_d"] and "unknown" not in (pic["sox_d"], pic["nq_d"]):
+        sentences.append("目前資料顯示，美股科技與半導體走勢出現分歧。")
+    else:
+        sentences.append("目前資料顯示，全球主要股市可觀察，但尚未形成單向一致的行情。")
+    if "rates_constraint" in owned:
+        sentences.append("值得注意的是，這比較像既有強勢的延續，而不是新的寬鬆或恐慌行情。")
+    elif pic["rates_d"] == "上升":
+        sentences.append("值得注意的是，長天期利率仍高，全球行情仍要對照估值約束。")
+    else:
+        sentences.append("值得注意的是，這仍是市場狀態觀察，不是已經確認的新趨勢。")
+    sentences.append("目前還無法確認這波全球方向能否延續。")
+    return "".join(sentences)
+
+
+def compose_taiwan_market_summary(by_id, owned=None):
+    """2–4 sentence Taiwan summary. Owns divergence / flow, not the US rates essay."""
+    _ = owned
+    pic = market_picture(by_id)
+    if not pic["taiex"] and not pic["foreign"]:
+        return None
+    sentences = []
+    if pic["taiwan_divergence"]:
+        sentences.append("目前資料顯示，台股與美國半導體走勢出現分歧，台股回落、海外半導體仍強。")
+    elif pic["taiex"] and pic["taiex_d"] == "up":
+        sentences.append("目前資料顯示，台股價格走高。")
+    elif pic["taiex"] and pic["taiex_d"] == "down":
+        sentences.append("目前資料顯示，台股價格回落。")
+    elif pic["taiex"]:
+        sentences.append("目前資料顯示，台股價格可觀察，但尚未形成清楚方向。")
+    if pic["outflow"]:
+        sentences.append("值得注意的是外資流向轉弱，這比較像跨市場風險偏好落差，而不是已經證實的台灣基本面轉弱。")
+        sentences.append("目前還無法確認外資轉弱是短期調節，或已形成持續性改變。")
+    elif pic["inflow"]:
+        sentences.append("外資維持淨流入，風險偏好尚未明顯轉弱。目前還無法確認台股與海外半導體的相對強弱是否會延續。")
+    else:
+        sentences.append("目前還無法確認台股與海外半導體的相對強弱是否會延續。")
+    return "".join(sentences)
+
+
+def interpret_market_exec_block(by_id):
+    """One Executive market reading in flowing Chinese. Never 'no news today'."""
+    pic = market_picture(by_id)
+    if not has_global_market_evidence(by_id) and not has_taiwan_market_evidence(by_id):
+        return None, None
+    if pic["rates"] and (pic["sox"] or pic["nasdaq"]):
+        if pic["tech_up"] or (pic["sox_d"] != "down" and pic["nq_d"] != "down"):
+            text = (
+                "科技股與半導體仍強，但長天期利率仍是高估值科技股的主要約束。"
+                "這比較像估值受到利率壓力，而不是 AI 投資邏輯已經反轉。"
+                "是否形成新的市場 regime，目前還無法確認。"
+            )
+            return text, "rates_constraint"
+        text = (
+            "風險資產與長天期利率同時可觀察，市場還沒有單向的風險偏好結論。"
+            "利率約束可能正在被定價，但目前還無法確認這已是市場轉向。"
+        )
+        return text, "rates_constraint"
+    if pic["taiwan_divergence"]:
+        text = (
+            "台股回落，同時美國半導體仍偏強。"
+            "這比較像跨市場強弱分歧，還不是已經確認的台灣風險偏好轉向。"
+            "這份分歧會延續或只是短期落後，目前還無法確認。"
+        )
+        return text, "taiwan_divergence"
+    return (
+        "現有市場證據可觀察，但沒有形成單一向的投資結論。"
+        "目前還無法確認是否已形成新的市場 regime。"
+    ), "market_state"
+
+
+def compose_global_section(by_id, event_items, owned=None):
+    if event_items:
+        return "今日全球重大投資相關事件如下。", event_items, "event"
+    summary = compose_global_market_summary(by_id, owned=owned)
+    if summary:
+        return summary, [], "market-summary"
+    return GLOBAL_INSUFFICIENT, [], "insufficient"
+
+
+def compose_taiwan_section(by_id, event_items, owned=None):
+    if event_items:
+        return "今日台灣重大投資相關事件如下。", event_items, "event"
+    summary = compose_taiwan_market_summary(by_id, owned=owned)
+    if summary:
+        return summary, [], "market-summary"
+    return TAIWAN_INSUFFICIENT, [], "insufficient"
+
+
+def build_executive_summary(selected, elevate_packets=None, brief_date=None, relationships=None):
+    """Reader-first: events, else one market inference. Never 'no news, see below'."""
+    elevate_packets = elevate_packets or []
+    _ = relationships
+    by_id = selected_map(selected)
     ranked_events = sorted(
         elevate_packets,
         key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
-    )
+    )[:MAX_EXEC_SIGNALS]
     if ranked_events and brief_date:
-        blocks.append(interpret_event_block(ranked_events[0], brief_date, by_id=by_id))
-
-    ok_rows = [row for row in relationships if row.get("ok") and float(row.get("score") or 0) > 0]
-    ok_rows.sort(key=lambda row: -float(row.get("score") or 0))
-    seen_ids = set()
-    for row in ok_rows:
-        if len(blocks) >= MAX_EXEC_SIGNALS:
-            break
-        if row["id"] in seen_ids:
-            continue
-        if row["id"] == "sox_rates" and "rates_equity" in seen_ids:
-            continue
-        if row["id"] == "rates_equity" and "sox_rates" in seen_ids:
-            continue
-        seen_ids.add(row["id"])
-        blocks.append(row["text"])
-
-    blocks = blocks[:MAX_EXEC_SIGNALS]
-    if not blocks:
-        return "UNKNOWN｜今日沒有足夠的 investment-relevant Evidence 可形成跨資料解讀。", []
-    lines = [f"{index}. {text}" for index, text in enumerate(blocks, start=1)]
-    return "\n".join(lines), blocks
+        blocks = [
+            interpret_event_block(packet, brief_date, by_id=by_id)
+            for packet in ranked_events
+        ]
+        lines = [f"{index}. {text}" for index, text in enumerate(blocks, start=1)]
+        return "\n\n".join(lines), blocks
+    if not selected:
+        return INSUFFICIENT_BRIEF, []
+    text, kind = interpret_market_exec_block(by_id)
+    _ = kind
+    if text:
+        return text, [text]
+    return INSUFFICIENT_BRIEF, []
 
 
-def build_today_things(selected, elevate_packets=None, brief_date=None, interpretation_blocks=None):
-    """Reuse Executive / cross interpretations — no second engine. No padding to 3."""
+def _today_prose(what, why, next_imp):
+    return (
+        _ends_period(what)
+        + _ends_period(why)
+        + ("接下來，" + next_imp.rstrip("。") + "。" if next_imp else "")
+    )
+
+
+def build_today_things(selected, elevate_packets=None, brief_date=None, interpretation_blocks=None, relationships=None):
+    """0–3 remember-items. Events first; else market/macro/divergence with a different angle from Executive."""
     things = []
     by_id = selected_map(selected)
     elevate_packets = elevate_packets or []
-    elevate_by_id = {p.get("eventId"): p for p in elevate_packets}
+    exec_text = "\n".join(str(x) for x in (interpretation_blocks or []))
+    _ = relationships
+    pic = market_picture(by_id)
 
-    for block in interpretation_blocks or []:
-        if len(things) >= MAX_TODAY_THINGS:
-            break
-        text = str(block or "").strip()
-        if not text:
-            continue
-        evidence_ids = []
-        intelligence = None
-        source = "Morning Brief interpretation"
-        # Prefer linking the primary elevated event when exec block is event prose.
-        for eid, packet in elevate_by_id.items():
-            if eid and eid in text:
-                evidence_ids.append(eid)
-                source = packet.get("source") or source
-                if brief_date:
-                    intelligence = build_event_intelligence(packet, brief_date, by_id=by_id)
-                    evidence_ids.extend(intelligence.get("relatedEvidence") or [])
-                break
-        # Cross-evidence blocks: attach mentioned instruments when present.
-        for instrument in ("SOX", "Nasdaq", "US10Y", "US30Y", "TAIEX", "SPX", "VIX", "WTI"):
-            if instrument in text and instrument not in evidence_ids:
-                evidence_ids.append(instrument)
-        things.append(today_item(
-            text, text, source, evidence_ids, None,
-            evidence_note="", intelligence=intelligence,
-        ))
-    if things:
-        return things[:MAX_TODAY_THINGS]
     if elevate_packets and brief_date:
-        packet = elevate_packets[0]
-        intelligence = build_event_intelligence(packet, brief_date, by_id=by_id)
-        text = interpret_event_block(packet, brief_date, by_id=by_id)
-        evidence_ids = [packet.get("eventId")] + list(intelligence.get("relatedEvidence") or [])
-        things.append(today_item(
-            text, text, packet.get("source") or "Event",
-            [eid for eid in evidence_ids if eid], None,
-            evidence_note="", intelligence=intelligence,
-        ))
+        ranked = sorted(
+            elevate_packets,
+            key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
+        )[:MAX_TODAY_THINGS]
+        for packet in ranked:
+            intel = build_event_intelligence(packet, brief_date, by_id=by_id)
+            meaning = intel.get("eventEvidenceMeaning") or {}
+            label = _scan_label(packet.get("subject") or packet.get("newsTitle") or "Event")
+            what = _one_sentence(
+                intel.get("whatChanged") or f"{label}相關討論升溫",
+                90,
+            )
+            why = _one_sentence(
+                meaning.get("inference") or packet.get("why") or "與研究主題相關，需對照市場證據。",
+                100,
+            )
+            next_imp = "確認後續官方日程、訂單或營收能否把這則消息變成可驗證的需求。"
+            prose = _today_prose(what, "這比較像需要對照市場證據，而不是已經完成的投資結論。", next_imp)
+            if why and why not in prose:
+                prose = _today_prose(what, why, next_imp)
+            if prose == exec_text or (exec_text and prose in exec_text):
+                prose = _today_prose(
+                    what,
+                    "今天要記住的是後續能否被訂單或營收驗證，而不是把報導標題當成結果。",
+                    next_imp,
+                )
+            evidence_ids = list(intel.get("relatedEvidence") or [])[:3]
+            if packet.get("eventId"):
+                evidence_ids = [packet["eventId"]] + evidence_ids
+            item = today_item(
+                prose, why, packet.get("source") or "Event",
+                [eid for eid in evidence_ids if eid], None,
+                intelligence=intel, next_implication=next_imp,
+                presentation_text=prose,
+                what_happened=what,
+            )
+            item["readerProse"] = prose
+            things.append(item)
+        return things[:MAX_TODAY_THINGS]
+
+    if pic["rates"] and (pic["sox"] or pic["nasdaq"]):
+        prose = (
+            "科技股仍強，但利率尚未退讓。"
+            "這代表目前更值得觀察的是估值能否承受利率環境，而不是急著判斷 AI 趨勢反轉。"
+            "接下來看長天期利率與科技股是否持續背離。"
+        )
+        if prose not in exec_text and exec_text not in prose:
+            item = today_item(
+                prose, "估值能否承受利率環境，比急著判斷趨勢反轉更重要。",
+                "Market", ["US10Y", "SOX"], None,
+                next_implication="看長天期利率與科技股是否持續背離。",
+                presentation_text=prose,
+                what_happened="科技股仍強，但利率尚未退讓。",
+            )
+            item["readerProse"] = prose
+            things.append(item)
+    if pic["taiwan_divergence"] or pic["outflow"]:
+        prose = (
+            "台股與海外半導體不同步，且外資轉弱。"
+            "這比較像跨市場風險偏好落差，不是已經證實的台灣基本面轉弱。"
+            "接下來看外資是否連續流出。"
+        )
+        if prose not in exec_text and exec_text not in prose:
+            item = today_item(
+                prose, "跨市場分歧與外資流向，不是已證實的基本面轉弱。",
+                "Market", ["TAIEX", "TW_FOREIGN_NET"], None,
+                next_implication="看外資是否連續流出。",
+                presentation_text=prose,
+                what_happened="台股與海外半導體不同步，且外資轉弱。",
+            )
+            item["readerProse"] = prose
+            things.append(item)
     return things[:MAX_TODAY_THINGS]
 
 
-def build_macro_lens(selected, elevate_packets=None, brief_date=None, relationships=None):
-    """Constraint-focused lens from Rates×Equity×Oil×VIX — not fixed THEME_WHY."""
+def build_macro_lens(selected, elevate_packets=None, brief_date=None, relationships=None, owned=None):
+    """Up to 3 lenses: support / constrain / neutral + one why. No number dump."""
+    _ = elevate_packets
+    _ = brief_date
+    _ = relationships
+    owned = owned or set()
     by_id = selected_map(selected)
-    relationships = relationships or build_cross_relationships(by_id)
-    # Always keep FACT + constraint answer + regime UNKNOWN (do not truncate for exec cap).
-    lens = list(interpret_constraint_lens(by_id, relationships))
-    elevate_packets = elevate_packets or []
-    if elevate_packets and brief_date:
-        packet = elevate_packets[0]
-        when_note = when_relative_note(packet.get("when"), brief_date)
-        lens.insert(
-            0,
-            f"INFERENCE｜事件背景（{when_note}；{packet.get('eventId')}）"
-            f"可納入觀察，但不可單獨定義 regime。"
-            f"UNKNOWN｜事件與利率／股市關係的因果未證。",
-        )
-    return lens
+    pic = market_picture(by_id)
+    observations = []
+    if pic["rates"]:
+        if "rates_constraint" in owned or (pic["rates_d"] == "上升" and pic["tech_up"]):
+            observations.append("【利率】限制。長天期利率仍是主要估值約束，目前還無法確認這已是 regime 改變。")
+        elif pic["rates_d"] == "上升" and pic["tech_down"]:
+            observations.append("【利率】限制。利率上升與股市回落同期，約束可能正在被定價。")
+        elif pic["rates_d"] == "回落":
+            observations.append("【利率】偏支持。長天期利率回落，估值壓力可能暫時緩解。")
+        else:
+            observations.append("【利率】中性。利率可觀察，但還不能單獨決定風險資產方向。")
+    if pic["oil"]:
+        if pic["oil_pressure"]:
+            observations.append("【能源】偏限制。油價偏強，是通膨與風險偏好的背景壓力。")
+        elif pic["oil_d"] == "回落":
+            observations.append("【能源】偏支持。油價回落，通膨背景壓力暫時減輕。")
+        else:
+            observations.append("【能源】中性。油價可觀察，還不足以單獨解釋股市。")
+    if pic["vix"]:
+        if pic["vix_stress"] and pic["vix_d"] == "上升":
+            vix_val = _item_number(pic["vix"][0]) if pic["vix"] else None
+            if vix_val is not None and vix_val >= 25:
+                observations.append("【波動】限制。波動升至偏高，風險偏好轉弱的機率上升。")
+            else:
+                observations.append("【波動】中性。波動略升但仍低，尚未進入恐慌。")
+        elif pic["vix_d"] == "回落":
+            observations.append("【波動】偏支持。波動回落，顯示市場尚未進入避險。")
+        else:
+            observations.append("【波動】中性。波動仍低，還不足以定義市場狀態。")
+    if not observations:
+        observations.append("【宏觀】目前缺少足夠的利率與風險資產證據，無法形成約束判斷。")
+    return observations[:3]
+
+
+def build_key_events(brief_date, previous=None, by_id=None):
+    """What to Watch: no carry-forward dates. Watchlist allowed when calendar is missing."""
+    _ = previous
+    _ = brief_date
+    pic = market_picture(by_id or {})
+    events = [{
+        "title": CALENDAR_UNKNOWN_TITLE,
+        "when": "",
+        "whyItMatters": "Fed、CPI、Employment、EIA 與重要公司日程尚未接入可驗證的事件日曆，因此日期尚未確認。",
+        "kind": "calendar-unknown",
+        "dateStatus": "unconfirmed",
+        "source": None,
+        "researchId": None,
+    }]
+    watches = []
+    if pic["rates"] and (pic["sox"] or pic["nasdaq"]):
+        watches.append({
+            "title": "長天期利率與科技股是否持續背離",
+            "when": "持續觀察",
+            "whyItMatters": "日期尚未確認。用來判斷利率約束是否開始壓過風險偏好。",
+            "kind": "watch",
+            "dateStatus": "unconfirmed",
+            "source": None,
+            "researchId": None,
+        })
+    if pic["taiwan_divergence"] or pic["outflow"]:
+        watches.append({
+            "title": "外資是否連續流出",
+            "when": "持續觀察",
+            "whyItMatters": "日期尚未確認。用來判斷台股落後是短期調節，或風險偏好已改變。",
+            "kind": "watch",
+            "dateStatus": "unconfirmed",
+            "source": None,
+            "researchId": None,
+        })
+    if pic["oil_pressure"]:
+        watches.append({
+            "title": "油價高檔是否變成通膨敘事",
+            "when": "持續觀察",
+            "whyItMatters": "日期尚未確認。油價偏強仍是背景壓力，不是已經證實的通膨轉向。",
+            "kind": "watch",
+            "dateStatus": "unconfirmed",
+            "source": None,
+            "researchId": None,
+        })
+    events.extend(watches[:3])
+    return events
+
+
+def build_market_temperature(by_id):
+    """Detect dashboard: value + asOf only. Never invent Gold/US2Y numbers."""
+    temperature = {}
+    for instrument, label in TEMPERATURE_DISPLAY:
+        hit = by_id.get(instrument)
+        row = (hit.get("row") if isinstance(hit, dict) else None) or {}
+        if hit and is_valued(row):
+            number = fmt_number(row.get("value"), row.get("unit") or "index")
+            as_of = str(row.get("asOf") or "").strip() or "UNKNOWN"
+            if number is None:
+                temperature[label] = {"value": "UNKNOWN", "asOf": "UNKNOWN"}
+            else:
+                temperature[label] = {"value": number, "asOf": as_of}
+        else:
+            temperature[label] = {"value": "UNKNOWN", "asOf": "UNKNOWN"}
+    return temperature
+
+
+def taiwan_snapshot_items(by_id):
+    """Deprecated for the reader layer; market summary replaces snapshot dumps."""
+    _ = by_id
+    return []
 
 
 def load_latest_run_meta(root):
@@ -1454,20 +2067,7 @@ def build_brief(root, evidence, previous):
     selected, excluded = select_evidence(root, evidence, date)
     by_id = selected_map(selected)
 
-    temperature = {}
-    for instrument, label in TEMPERATURE_KEYS.items():
-        hit = by_id.get(instrument)
-        if hit and in_section(hit, "marketTemperature"):
-            number = fmt_number(hit["row"].get("value"), hit["row"].get("unit") or "index")
-            if number is None:
-                continue
-            as_of = item_as_of(hit["row"])
-            if not hit.get("latest"):
-                as_of = as_of + "，非最新"
-            temperature[label] = {
-                "value": number,
-                "asOf": as_of,
-            }
+    temperature = build_market_temperature(by_id)
 
     # Sprint 012 / P2-022 / P2-023 / P2-036: events + cross-evidence relationships.
     event_packets = collect_evaluated_events(root, date)
@@ -1479,93 +2079,57 @@ def build_brief(root, evidence, previous):
         elevate_packets,
         key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
     )
-    elevated_ids = set()
-    if elevate_packets:
-        elevated_ids.add(elevate_packets[0]["eventId"])
 
     relationships = build_cross_relationships(by_id)
-    lens = build_macro_lens(
+    summary, exec_blocks = build_executive_summary(
         selected,
         elevate_packets=elevate_packets,
         brief_date=date,
         relationships=relationships,
     )
+    owned = set()
+    if elevate_packets:
+        owned.add("event")
+    else:
+        _text, kind = interpret_market_exec_block(by_id)
+        if kind:
+            owned.add(kind)
 
-    # Global: rates remain market-status context; equities/oil/VIX live in Temperature.
-    global_hits = [item for item in selected if in_section(item, "globalMarketAndNews")]
-    macro_hits = [item for item in global_hits if item.get("theme") == "macro"]
-    global_items = []
-    if macro_hits:
-        global_items.append(market_status_item(
-            "美債：" + "、".join(format_group(macro_hits, "percent")),
-            "Global",
-            None,
-        ))
-    temp_owned = [label for label in ("Nasdaq", "S&P 500", "Dow", "SOX", "Bitcoin", "WTI", "Brent", "VIX") if label in temperature]
-    if temp_owned:
-        global_items.append(market_status_item(
-            "指數／油價／波動詳見市場溫度（" + "、".join(temp_owned) + "）",
-            "Global",
-            None,
-        ))
+    lens = build_macro_lens(
+        selected,
+        elevate_packets=elevate_packets,
+        brief_date=date,
+        relationships=relationships,
+        owned=owned,
+    )
+
+    global_event_items = []
     for packet in event_packets:
         if packet["region"] != "global":
             continue
         intel = build_event_intelligence(packet, date, by_id=by_id)
-        # Elevated events also appear here as compact refs (not full exec narrative).
-        global_items.append(event_brief_item(
+        global_event_items.append(event_brief_item(
             packet,
-            compact=(packet["eventId"] in elevated_ids),
-            intelligence=intel if packet["eventId"] in elevated_ids else None,
+            compact=True,
+            intelligence=intel,
         ))
-    if macro_hits:
-        global_summary = MARKET_STATUS_PREFIX + "；".join(format_group(macro_hits, "percent"))
-        if temp_owned:
-            global_summary += "；數值市場狀態見市場溫度。"
-    elif temp_owned:
-        global_summary = MARKET_STATUS_PREFIX + "美股／油價／波動數值見市場溫度。"
-    else:
-        global_summary = "全球市場沒有可選入 Brief 的最新 Evidence。"
-    cross_global = interpret_global_cross(relationships)
-    global_summary = (global_summary.rstrip("。") + "。" + cross_global) if global_summary else cross_global
-    if any(packet["region"] == "global" for packet in event_packets):
-        global_summary = global_summary.rstrip("。") + "；含已評估事件。"
+    global_summary, global_items, _global_mode = compose_global_section(
+        by_id, global_event_items, owned=owned,
+    )
 
-    taiwan_hits = [item for item in selected if in_section(item, "taiwanMarketAndNews")]
-    taiwan_items = []
-    taiex = by_id.get("TAIEX")
-    if taiex and in_section(taiex, "taiwanMarketAndNews"):
-        number = fmt_number(taiex["row"].get("value"), "index")
-        if number is not None:
-            taiwan_items.append(market_status_item(
-                f"TAIEX {number}（{as_of_stamp(taiex)}）",
-                "台股",
-                None,
-            ))
-    flow = [item for item in taiwan_hits if item["instrument"].startswith("TW_")]
-    if flow:
-        taiwan_items.append(market_status_item(
-            "三大法人：" + "、".join(format_group(flow, "TWD_hundred_million")),
-            "台股",
-            None,
-        ))
+    taiwan_event_items = []
     for packet in event_packets:
         if packet["region"] != "taiwan":
             continue
         intel = build_event_intelligence(packet, date, by_id=by_id)
-        taiwan_items.append(event_brief_item(
+        taiwan_event_items.append(event_brief_item(
             packet,
-            compact=(packet["eventId"] in elevated_ids),
-            intelligence=intel if packet["eventId"] in elevated_ids else None,
+            compact=True,
+            intelligence=intel,
         ))
-    taiwan_bits = format_group(taiwan_hits, "index")
-    taiwan_summary = (
-        MARKET_STATUS_PREFIX + "；".join(taiwan_bits)
-        if taiwan_bits else "台股沒有可選入 Brief 的 Evidence。"
+    taiwan_summary, taiwan_items, _taiwan_mode = compose_taiwan_section(
+        by_id, taiwan_event_items, owned=owned,
     )
-    taiwan_summary = taiwan_summary.rstrip("。") + "。" + interpret_taiwan_cross(by_id)
-    if any(packet["region"] == "taiwan" for packet in event_packets):
-        taiwan_summary = taiwan_summary.rstrip("。") + "；含已評估事件。"
 
     sox = by_id.get("SOX")
     ai_items = []
@@ -1579,15 +2143,10 @@ def build_brief(root, evidence, previous):
             })
 
     prev = previous if isinstance(previous, dict) else {}
-    # P2-023: do not carry stale narrative AI stories as if they were today's evidence.
-    # Keep only current SOX Evidence line already added above.
     carried_ai = []
     ai_items.extend(carried_ai)
 
-    events = filter_upcoming_events(
-        carry_linked_items(prev.get("upcomingEvents"), root),
-        date,
-    )
+    events = build_key_events(date, previous=prev, by_id=by_id)
     seen_titles = set()
     deduped_ai = []
     for item in ai_items:
@@ -1597,24 +2156,21 @@ def build_brief(root, evidence, previous):
         seen_titles.add(key)
         deduped_ai.append(item)
 
-    summary, exec_blocks = build_executive_summary(
-        selected,
-        elevate_packets=elevate_packets,
-        brief_date=date,
-        relationships=relationships,
-    )
     things = build_today_things(
         selected,
         elevate_packets=elevate_packets,
         brief_date=date,
         interpretation_blocks=exec_blocks,
+        relationships=relationships,
     )
+    temperature_note = compose_temperature_note(by_id)
 
     return {
         "date": date,
         "executiveSummary": summary,
         "macroDecisionLens": lens,
         "marketTemperature": temperature,
+        "marketTemperatureNote": temperature_note,
         "globalMarketAndNews": {"summary": global_summary, "items": global_items},
         "taiwanMarketAndNews": {"summary": taiwan_summary, "items": taiwan_items},
         "aiIndustryHighlights": deduped_ai,

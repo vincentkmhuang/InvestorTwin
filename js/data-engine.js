@@ -89,6 +89,7 @@ const DataEngine = {
       summary: null,
       macroDecisionLens: [],
       marketTemperature: {},
+      marketTemperatureNote: null,
       globalMarketAndNews: { summary: null, items: [] },
       taiwanMarketAndNews: { summary: null, items: [] },
       aiIndustryHighlights: [],
@@ -139,6 +140,9 @@ const DataEngine = {
       marketTemperature: raw.marketTemperature && typeof raw.marketTemperature === 'object'
         ? raw.marketTemperature
         : {},
+      marketTemperatureNote: raw.marketTemperatureNote != null
+        ? String(raw.marketTemperatureNote)
+        : null,
       globalMarketAndNews: this.normalizeNewsGroup(raw.globalMarketAndNews, raw.globalMarket, raw.globalNews),
       taiwanMarketAndNews: this.normalizeNewsGroup(raw.taiwanMarketAndNews, raw.taiwanMarket, raw.taiwanNews),
       aiIndustryHighlights: Array.isArray(raw.aiIndustryHighlights)
@@ -227,8 +231,11 @@ const DataEngine = {
   },
 
   briefQuoteStamp(value, asOf) {
-    const date = (String(asOf || '').match(/\d{4}-\d{2}-\d{2}/) || ['--'])[0];
-    const text = value == null || !String(value).trim() ? '--' : String(value).trim();
+    const rawAsOf = String(asOf || '').trim();
+    const dateMatch = rawAsOf.match(/\d{4}-\d{2}-\d{2}/);
+    const date = dateMatch ? dateMatch[0] : (rawAsOf || 'UNKNOWN');
+    const raw = value == null ? '' : String(value).trim();
+    const text = raw ? raw : 'UNKNOWN';
     return text + '｜' + date;
   },
 
@@ -355,7 +362,8 @@ const DataEngine = {
         }
         if (!display || (listId === 'morningTopThings' && this.briefIsMarketResidue(display) && !opts.keepResidual)) return;
         const li = document.createElement('li');
-        li.className = 'morning-brief-static' + (residual ? ' morning-brief-residual' : '');
+        li.className = 'morning-brief-static';
+        li.style.whiteSpace = 'pre-wrap';
         li.textContent = display;
         listEl.appendChild(li);
       });
@@ -378,63 +386,44 @@ const DataEngine = {
       const listEl = document.getElementById(listId);
       if (!listEl) return;
       listEl.innerHTML = '';
-      const opts = options || {};
       (items || []).forEach(item => {
+        const kind = String(item?.kind || '').trim();
         const title = (item?.title || '').trim();
         if (!title) return;
-        let display = this.briefDedupText(title, shown, opts.mode || 'news');
-        let residual = false;
-        if ((!display || this.briefIsMarketResidue(display)) && opts.keepResidual) {
-          display = this.briefShortenDisplay(title, opts.maxLen || 110);
-          residual = !!display;
-        }
-        if (!display || (this.briefIsMarketResidue(display) && !opts.keepResidual)) return;
         const li = document.createElement('li');
-        if (residual) li.classList.add('morning-brief-residual');
+        li.className = 'morning-brief-static';
         const titleEl = document.createElement('div');
         titleEl.className = 'morning-brief-title';
-        titleEl.textContent = display;
-        li.appendChild(titleEl);
-        const source = (item?.source || '').trim();
-        if (source) {
-          const sourceEl = document.createElement('div');
-          sourceEl.className = 'morning-brief-summary';
-          sourceEl.textContent = source;
-          li.appendChild(sourceEl);
+        if (kind === 'event') {
+          titleEl.style.whiteSpace = 'pre-wrap';
+          titleEl.textContent = title;
+          li.appendChild(titleEl);
+          const source = String(item.source || '').trim();
+          const url = String(item.url || '').trim();
+          const newsTitle = String(item.newsTitle || '').trim();
+          if (source) {
+            const srcEl = document.createElement('div');
+            srcEl.className = 'morning-brief-summary';
+            srcEl.textContent = '來源：' + source;
+            li.appendChild(srcEl);
+          }
+          if (url) {
+            const link = document.createElement('a');
+            link.className = 'morning-brief-summary';
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = newsTitle || url;
+            li.appendChild(link);
+          }
+        } else if (kind === 'snapshot') {
+          return;
+        } else {
+          titleEl.textContent = this.briefCleanText(title);
+          li.appendChild(titleEl);
         }
-        bindResearchClick(li, this.researchLinkId(item));
         listEl.appendChild(li);
       });
-      if (!listEl.children.length) renderEmpty(listEl);
-    };
-
-    const renderHighlights = (listId, items) => {
-      const listEl = document.getElementById(listId);
-      if (!listEl) return;
-      listEl.innerHTML = '';
-      const section = document.getElementById('todayAiHighlights');
-      (items || []).forEach(item => {
-        const title = (item?.title || '').trim();
-        if (!title) return;
-        let display = this.briefDedupText(title, shown, 'news');
-        let residual = false;
-        if (!display || this.briefIsMarketResidue(display)) {
-          // Prefer narrative leftovers; if residue-only quote, skip.
-          if (this.briefIsMarketResidue(this.briefCleanText(title))) return;
-          display = this.briefShortenDisplay(title, 140);
-          residual = true;
-        }
-        if (!display) return;
-        const li = document.createElement('li');
-        if (residual) li.classList.add('morning-brief-residual');
-        li.textContent = display;
-        bindResearchClick(li, this.researchLinkId(item));
-        listEl.appendChild(li);
-      });
-      if (section) {
-        section.style.display = listEl.children.length ? '' : 'none';
-      }
-      if (!listEl.children.length) renderEmpty(listEl);
     };
 
     const renderEvents = (listId, items) => {
@@ -445,21 +434,21 @@ const DataEngine = {
         const title = (item?.title || '').trim();
         if (!title) return;
         const li = document.createElement('li');
+        li.className = 'morning-brief-static';
         const titleEl = document.createElement('div');
         titleEl.className = 'morning-brief-title';
         titleEl.textContent = this.briefCleanText(title);
         li.appendChild(titleEl);
-        const when = (item?.when || '').trim();
-        if (when) {
-          const whenEl = document.createElement('div');
-          whenEl.className = 'morning-brief-summary';
-          whenEl.textContent = when;
-          li.appendChild(whenEl);
-        }
-        bindResearchClick(li, this.researchLinkId(item));
+        const whenRaw = (item?.when || '').trim();
+        const when = (!whenRaw || whenRaw === 'UNKNOWN' || whenRaw === '--') ? '' : whenRaw;
+        const why = (item?.whyItMatters || '').trim();
+        const meta = document.createElement('div');
+        meta.className = 'morning-brief-summary';
+        meta.style.whiteSpace = 'pre-wrap';
+        meta.textContent = [when, why].filter(Boolean).join('\n');
+        if (meta.textContent) li.appendChild(meta);
         listEl.appendChild(li);
       });
-      if (!listEl.children.length) renderEmpty(listEl);
     };
 
     const renderThreeThings = (listId, items) => {
@@ -468,51 +457,33 @@ const DataEngine = {
       listEl.innerHTML = '';
       (items || []).forEach(item => {
         if (item == null) return;
-        if (typeof item === 'string') {
-          const text = item.trim();
-          if (!text) return;
-          const display = this.briefDedupText(text, shown, 'judgment') || this.briefShortenDisplay(text, 140);
-          if (!display) return;
-          const li = document.createElement('li');
-          li.className = 'morning-brief-static';
-          li.textContent = display;
-          listEl.appendChild(li);
-          return;
-        }
-        const title = String(item.title || item.text || '').trim();
-        const why = String(item.whyItMatters || '').trim();
-        if (!title && !why) return;
         const li = document.createElement('li');
+        li.className = 'morning-brief-static';
         const titleEl = document.createElement('div');
         titleEl.className = 'morning-brief-title';
-        if (why) {
-          titleEl.textContent = why;
+        titleEl.style.whiteSpace = 'pre-wrap';
+        if (typeof item === 'string') {
+          titleEl.textContent = item.trim();
         } else {
-          const display = this.briefDedupText(title, shown, 'judgment') || this.briefShortenDisplay(title, 140);
-          if (!display) return;
-          titleEl.textContent = display;
+          const prose = String(item.readerProse || item.text || '').trim();
+          const titled = String(item.title || '').trim();
+          const looksLabeled = /發生什麼：|為什麼重要：|What happened|Why it matters/.test(titled);
+          if (prose && !looksLabeled && (titled === prose || !titled.includes('\n'))) {
+            titleEl.textContent = titled || prose;
+          } else if (prose && item.readerProse) {
+            titleEl.textContent = item.readerProse;
+          } else {
+            const label = titled.split('\n')[0].trim();
+            const what = String(item.whatHappened || '').trim();
+            const why = String(item.whyItMatters || '').trim();
+            const next = String(item.nextResearchImplication || '').trim();
+            titleEl.textContent = prose || [label, what, why, next].filter(Boolean).join('\n');
+          }
         }
+        if (!titleEl.textContent.trim()) return;
         li.appendChild(titleEl);
-        if (why) {
-          this.briefDedupText(title, shown, 'judgment');
-        }
-        const source = String(item.source || '').trim();
-        const evidenceIds = Array.isArray(item.evidence)
-          ? item.evidence.map(value => String(value || '').trim()).filter(Boolean)
-          : [];
-        const meta = [];
-        if (source) meta.push(source);
-        if (evidenceIds.length) meta.push(evidenceIds.join(', '));
-        if (meta.length) {
-          const metaEl = document.createElement('div');
-          metaEl.className = 'morning-brief-evidence';
-          metaEl.textContent = meta.join(' · ');
-          li.appendChild(metaEl);
-        }
-        bindResearchClick(li, this.researchLinkId(item));
         listEl.appendChild(li);
       });
-      if (!listEl.children.length) renderEmpty(listEl);
     };
 
     const renderMarketTemperature = () => {
@@ -520,7 +491,11 @@ const DataEngine = {
       if (!el) return;
       el.innerHTML = '';
       const table = data.marketTemperature || {};
-      ['Nasdaq', 'S&P 500', 'Dow', 'SOX', 'Bitcoin', 'WTI', 'Brent', 'Gold', 'VIX'].forEach(name => {
+      const names = [
+        'Dow', 'S&P 500', 'Nasdaq', 'SOX', 'TAIEX',
+        'US2Y', 'US10Y', 'US30Y', 'WTI', 'Brent', 'Gold', 'Bitcoin', 'VIX',
+      ];
+      names.forEach(name => {
         const row = table[name] || {};
         const item = document.createElement('div');
         item.className = 'morning-market-item';
@@ -533,38 +508,45 @@ const DataEngine = {
         item.appendChild(nameEl);
         item.appendChild(valueEl);
         el.appendChild(item);
-        if (row.value && String(row.value).trim()) this.briefMarkShown(shown, name);
+        if (row.value && String(row.value).trim()
+            && String(row.value) !== 'unavailable'
+            && String(row.value) !== 'UNKNOWN') {
+          this.briefMarkShown(shown, name);
+        }
       });
     };
 
-    // Primary path first (display order matches DOM elevation).
+    const renderHighlights = (listId, items) => {
+      const listEl = document.getElementById(listId);
+      if (!listEl) return;
+      listEl.innerHTML = '';
+      const section = document.getElementById('todayAiHighlights');
+      (items || []).forEach(item => {
+        const title = (item?.title || '').trim();
+        if (!title) return;
+        if (this.briefIsMarketResidue(this.briefCleanText(title))) return;
+        const li = document.createElement('li');
+        li.textContent = this.briefCleanText(title);
+        bindResearchClick(li, this.researchLinkId(item));
+        listEl.appendChild(li);
+      });
+      if (section) {
+        section.style.display = listEl.children.length ? '' : 'none';
+      }
+    };
+
     renderMarketTemperature();
+    const tempNoteEl = document.getElementById('morningMarketTemperatureNote');
+    if (tempNoteEl) tempNoteEl.textContent = data.marketTemperatureNote || '';
     setText('morningBriefDate', data.date || '--');
     setText('morningExecutiveSummary', data.executiveSummary || data.summary);
-    renderTextList('morningTopThings', data.macroDecisionLens, { keepResidual: true, mode: 'judgment' });
+    renderTextList('morningMacroLens', data.macroDecisionLens, { keepResidual: true, mode: 'judgment' });
     renderThreeThings('morningTodaysThreeThings', data.today3Things);
 
-    // Supporting sections — keep residual so dedup does not empty the section.
-    setText('morningGlobalMarket', data.globalMarketAndNews && data.globalMarketAndNews.summary, {
-      keepResidual: true,
-      mode: 'news',
-      maxLen: 160
-    });
-    setText('morningTaiwanMarket', data.taiwanMarketAndNews && data.taiwanMarketAndNews.summary, {
-      keepResidual: true,
-      mode: 'news',
-      maxLen: 160
-    });
-    renderNews('morningGlobalNews', data.globalMarketAndNews && data.globalMarketAndNews.items, {
-      keepResidual: true,
-      mode: 'news',
-      maxLen: 110
-    });
-    renderNews('morningTaiwanNews', data.taiwanMarketAndNews && data.taiwanMarketAndNews.items, {
-      keepResidual: true,
-      mode: 'news',
-      maxLen: 110
-    });
+    setText('morningGlobalMarket', data.globalMarketAndNews && data.globalMarketAndNews.summary);
+    setText('morningTaiwanMarket', data.taiwanMarketAndNews && data.taiwanMarketAndNews.summary);
+    renderNews('morningGlobalNews', data.globalMarketAndNews && data.globalMarketAndNews.items);
+    renderNews('morningTaiwanNews', data.taiwanMarketAndNews && data.taiwanMarketAndNews.items);
     renderEvents('morningUpcomingEvents', data.upcomingEvents);
     renderHighlights('morningAiHighlights', data.aiIndustryHighlights);
 

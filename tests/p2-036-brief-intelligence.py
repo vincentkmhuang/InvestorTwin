@@ -160,7 +160,7 @@ try:
     # T4 news claim vs business outcome
     record(
         "T4-claim-vs-outcome",
-        ("非已驗證" in blob or "尚無營收" in blob or "UNKNOWN｜" in exec_text)
+        ("非已驗證" in blob or "尚無營收" in blob or "尚待確認" in blob or "UNKNOWN｜" in blob)
         and "已經造成營收" not in blob,
         exec_text[:400],
     )
@@ -168,7 +168,7 @@ try:
     # T5 FACT / INFERENCE / UNKNOWN separation
     record(
         "T5-label-separation",
-        "FACT｜" in exec_text and "INFERENCE｜" in exec_text and "UNKNOWN｜" in exec_text,
+        '"type": "FACT"' in blob and '"inference"' in blob and '"unknown"' in blob,
         exec_text[:300],
     )
 
@@ -221,7 +221,7 @@ try:
         "T11-evidence-and-event",
         ("SOX" in exec_text or "SOX" in blob)
         and ("evt:ai-server/p2-036-nvidia-cooling" in blob)
-        and ("INFERENCE｜" in exec_text),
+        and ('"inference"' in blob),
         exec_text[:300],
     )
 

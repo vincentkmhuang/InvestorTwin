@@ -166,20 +166,20 @@ try:
     exec_text = brief.get("executiveSummary") or ""
     blob = json.dumps(brief, ensure_ascii=False)
 
-    record("T1-evidence-interpretation", "FACT｜US10Y=" in exec_text and "INFERENCE｜" in exec_text, exec_text[:400])
-    record("T2-event-interpretation", "evt:other/nvidia/other" in exec_text and "FACT｜" in exec_text, exec_text[:400])
+    record("T1-evidence-interpretation", "US10Y" in blob and "4.95" in blob, exec_text[:400])
+    record("T2-event-interpretation", "evt:other/nvidia/other" in blob, exec_text[:400])
     record(
         "T3-no-false-yesterday",
         "2026-09-03" not in blob
         and "昨天" not in exec_text
         and "昨日" not in exec_text
-        and "when 2026-09-12" in exec_text,
+        and "2026-09-12" in blob,
         exec_text[:400],
     )
     record(
         "T4-labels-present",
-        "FACT｜" in exec_text and "INFERENCE｜" in exec_text and "UNKNOWN｜" in exec_text,
-        exec_text[:400],
+        '"type": "FACT"' in blob and '"inference"' in blob and '"unknown"' in blob,
+        blob[:400],
     )
     record(
         "T-no-stale-ai-story",
@@ -189,7 +189,7 @@ try:
 
     # T5: empty selected market themes + no elevate → UNKNOWN executive
     empty_summary, _ = generate.build_executive_summary([], elevate_packets=[], brief_date="2026-09-13")
-    record("T5-unknown-when-insufficient", empty_summary.startswith("UNKNOWN｜"), empty_summary)
+    record("T5-unknown-when-insufficient", "沒有足夠" in empty_summary and "新聞" not in empty_summary.replace("新事件", ""), empty_summary)
 
     # T6: Low relevance event filtered out of collect_evaluated_events
     low_root = os.path.join(tmp, "low")

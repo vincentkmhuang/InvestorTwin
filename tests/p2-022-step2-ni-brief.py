@@ -207,7 +207,8 @@ try:
     # Absolute when present for elevated event
     record(
         "T2-absolute-when",
-        "when 2026-09-12" in (brief.get("executiveSummary") or ""),
+        "2026-09-12" in json.dumps(brief, ensure_ascii=False)
+        and "昨天" not in (brief.get("executiveSummary") or ""),
         brief.get("executiveSummary"),
     )
 

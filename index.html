@@ -25,42 +25,49 @@
 
 <div id="brief" class="page morning-brief" data-morning-brief="1">
 <section class="box" id="briefExecutiveSummary">
-<h2>昨日最重要 3 件事</h2>
+<h2>Executive Summary</h2>
+<p class="section-role muted">今天真正重要的 1～3 件事</p>
 <p class="morning-brief-date">Brief 日期：<span id="morningBriefDate">--</span></p>
-<p id="morningExecutiveSummary"></p>
-<ol id="morningTopThings"></ol>
+<p id="morningExecutiveSummary" style="white-space:pre-wrap"></p>
 </section>
 
 <section class="box" id="briefMarketTemperature">
 <h2>市場溫度</h2>
-<p class="section-role muted">市場狀態｜Detect，不 Decide</p>
+<p class="section-role muted">市場現在在哪裡｜Detect，不 Decide</p>
+<p id="morningMarketTemperatureNote" class="morning-brief-summary" style="white-space:pre-wrap"></p>
 <div id="morningMarketTemperature" class="morning-market"></div>
-</section>
-
-<section class="box" id="briefThreeThings">
-<h2>今日三件事</h2>
-<p class="section-role muted">Why it matters｜今天最該注意什麼</p>
-<ul id="morningTodaysThreeThings"></ul>
 </section>
 
 <section class="box" id="briefGlobalMarket">
 <h2>全球市場與新聞</h2>
-<p class="section-role muted">市場狀態摘要（報價／證據摘錄；不一定是新聞事件）</p>
-<p id="morningGlobalMarket"></p>
+<p class="section-role muted">今天全球值得注意的事件，或沒有事件時的市場摘要</p>
+<p id="morningGlobalMarket" style="white-space:pre-wrap"></p>
 <ul id="morningGlobalNews"></ul>
 </section>
 
 <section class="box" id="briefTaiwanMarket">
 <h2>台灣市場與新聞</h2>
-<p class="section-role muted">市場狀態摘要（報價／證據摘錄；不一定是新聞事件）</p>
-<p id="morningTaiwanMarket"></p>
+<p class="section-role muted">今天台灣值得注意的事件，或沒有事件時的市場摘要</p>
+<p id="morningTaiwanMarket" style="white-space:pre-wrap"></p>
 <ul id="morningTaiwanNews"></ul>
 </section>
 
+<section class="box" id="briefMacroLens">
+<h2>Macro Decision Lens</h2>
+<p class="section-role muted">宏觀因素如何約束或支持市場</p>
+<ul id="morningMacroLens"></ul>
+</section>
+
 <section class="box" id="briefUpcomingEvents">
-<h2>即將事件</h2>
-<p class="section-role muted">Upcoming｜時間相關事件</p>
+<h2>Key Events / What to Watch</h2>
+<p class="section-role muted">接下來市場需要注意什麼，不是新聞重貼</p>
 <ul id="morningUpcomingEvents"></ul>
+</section>
+
+<section class="box" id="briefThreeThings">
+<h2>Today's 3 Things</h2>
+<p class="section-role muted">今天真正需要記住的 0～3 件事</p>
+<ul id="morningTodaysThreeThings"></ul>
 </section>
 
 <section class="box" id="todayAiHighlights" style="display:none">
@@ -184,7 +191,7 @@
 <div id="portfolio" class="page" style="display:none">
 <section class="box"><h2>投資組合（預留）</h2></section></div>
 
-<script src="js/data-engine.js?v=010a1&ui=005r3"></script>
+<script src="js/data-engine.js?v=010a1&ui=p2040"></script>
 <script src="js/workflow-engine.js?v=007a1&ui=0081c"></script>
 <script src="js/knowledge-engine.js?v=005c5"></script>
 <script src="js/investment-meaning-gate.js?v=012tw6"></script>
