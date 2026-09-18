@@ -95,6 +95,16 @@
       "feedUrl": "https://www.eia.gov/rss/press_rss.xml",
       "enabled": true,
       "adapter": "collect-eia-press-rss.py"
+    },
+    {
+      "sourceId": "web-discovery-daily",
+      "name": "Web Discovery Daily",
+      "label": "Web Discovery Daily",
+      "type": "discovery",
+      "official": false,
+      "enabled": false,
+      "adapter": "collect-web-discovery.py",
+      "notes": "P2-047 Daily Broad Financial News Discovery. Theme search → News Object v1 with provenance=discovery. Disabled by default in collect-news; run scripts/collect-web-discovery.py for daily Discovery."
     }
   ]
 }

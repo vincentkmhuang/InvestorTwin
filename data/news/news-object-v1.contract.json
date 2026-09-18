@@ -4,7 +4,8 @@
   "alignedWith": [
     "docs/Phase 2 Sprint 001 News Intelligence Foundation SPEC.md §2",
     "scripts/evaluate-news-intelligence.py validate_news_object / news_from",
-    "scripts/nvidia-official-adapter.py News Object output"
+    "scripts/nvidia-official-adapter.py News Object output",
+    "P2-047 Daily Broad Financial News Discovery v1"
   ],
   "requiredCore": {
     "source": "string, non-empty",
@@ -16,13 +17,15 @@
     "url": "string, non-empty — LOCKED: Collect identity / seen / history dedup key"
   },
   "optionalFields": {
-    "summary": "prefer summary over content for RSS adapters",
-    "subject": "optional string; may be empty or null",
-    "eventRef": "optional; Collect stage leaves null"
+    "summary": "prefer summary over content for RSS adapters; Discovery uses snippet only",
+    "subject": "optional string; may be empty or null; Discovery may set topic label",
+    "eventRef": "optional; Collect stage leaves null",
+    "provenance": "optional; Discovery sets 'discovery'; fixed adapters omit or use official/source-specific values",
+    "factConfidence": "optional; Discovery sets 'unverified'; never treat Discovery as verified Fact"
   },
   "collectStoreFields": {
     "id": "optional stable id; default = normalized url",
-    "sourceId": "optional adapter id, e.g. cna-finance-rss",
+    "sourceId": "optional adapter id, e.g. cna-finance-rss or web-discovery-daily",
     "collectedAt": "optional ISO timestamp when collected",
     "collectRunId": "optional run-YYYYMMDDTHHMMSSZ"
   },
@@ -37,6 +40,7 @@
     "Do not invent Importance / Relevance / Impact on News Objects.",
     "Event linking and evaluation remain in existing NI scripts.",
     "url is Collect-required (decision locked) even though Sprint 001 core validator treats url as optional.",
-    "Runtime files data/news/seen.json, history/by-url/index.json, runs/run-*/ are gitignored; use *.example.json seeds."
+    "Runtime files data/news/seen.json, history/by-url/index.json, runs/run-*/ are gitignored; use *.example.json seeds.",
+    "P2-047: Discovery Evidence ≠ verified Fact. provenance=discovery + factConfidence=unverified are required on Discovery News Objects. Snippet/summary only — no full-text storage."
   ]
 }

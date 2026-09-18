@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-047 fixture search hits for Daily Broad Financial News Discovery v1",
+  "queries": [
+    {"queryId": "central_banks__this_week", "topicId": "central_banks", "timeWindow": "this week", "q": "central bank monetary policy this week"},
+    {"queryId": "inflation__today", "topicId": "inflation", "timeWindow": "today", "q": "inflation CPI today"}
+  ],
+  "results": [
+    {
+      "queryId": "central_banks__this_week",
+      "topicId": "central_banks",
+      "timeWindow": "this week",
+      "title": "Bank of Japan raises policy rate to 1.25%",
+      "url": "https://www.example-finance.com/boj-rate-decision-2026-09-18",
+      "source": "Example Finance Wire on MSN",
+      "publishedTime": "2026-09-18T03:00:00Z",
+      "snippet": "The Bank of Japan hiked its benchmark rate by 25bps to 1.25% after a two-day policy meeting."
+    },
+    {
+      "queryId": "central_banks__upcoming",
+      "topicId": "central_banks",
+      "timeWindow": "upcoming",
+      "title": "Bank of Japan raises policy rate to 1.25%",
+      "url": "https://www.other-news.com/boj-hike-copy",
+      "source": "Other News",
+      "publishedTime": "2026-09-18T04:00:00Z",
+      "snippet": "Duplicate title should be removed by title fingerprint dedup."
+    },
+    {
+      "queryId": "central_banks__this_week",
+      "topicId": "central_banks",
+      "timeWindow": "this week",
+      "title": "BOJ decision coverage mirror",
+      "url": "https://www.example-finance.com/boj-rate-decision-2026-09-18",
+      "source": "Example Finance Wire",
+      "publishedTime": "2026-09-18T03:05:00Z",
+      "snippet": "Same URL duplicate must be dropped."
+    },
+    {
+      "queryId": "inflation__today",
+      "topicId": "inflation",
+      "timeWindow": "today",
+      "title": "Japan August CPI holds near target ahead of BOJ",
+      "url": "https://www.macro-desk.com/japan-cpi-august-2026",
+      "source": "Macro Desk",
+      "publishedTime": "2026-09-18T00:30:00Z",
+      "snippet": "National CPI data kept inflation near the BOJ target ahead of the rate decision."
+    },
+    {
+      "queryId": "employment__this_week",
+      "topicId": "employment",
+      "timeWindow": "this week",
+      "title": "US payrolls preview: markets watch NFP risk",
+      "url": "https://www.rates-watch.com/nfp-preview-sept-2026",
+      "source": "Rates Watch",
+      "publishedTime": "2026-09-17T15:00:00Z",
+      "snippet": "Investors position ahead of the next employment report after recent labor market data."
+    },
+    {
+      "queryId": "oil_energy__this_week",
+      "topicId": "oil_energy",
+      "timeWindow": "this week",
+      "title": "Crude oil climbs as inventory narrative returns",
+      "url": "https://www.energy-wire.com/oil-inventory-2026-09",
+      "source": "Energy Wire",
+      "publishedTime": "2026-09-16T18:00:00Z",
+      "snippet": "Oil prices rose as traders watched inventory and supply headlines."
+    },
+    {
+      "queryId": "central_banks__today",
+      "topicId": "central_banks",
+      "timeWindow": "today",
+      "title": "Federal Reserve issues FOMC statement",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm",
+      "source": "Federal Reserve",
+      "publishedTime": "2026-09-16T18:00:00Z",
+      "snippet": "Official Fed page — must be treated as fixed-source duplicate for Discovery."
+    },
+    {
+      "queryId": "geopolitics__this_week",
+      "topicId": "geopolitics",
+      "timeWindow": "this week",
+      "title": "Celebrity dating tips for autumn evenings",
+      "url": "https://www.lifestyle-site.com/dating-tips",
+      "source": "Lifestyle Site",
+      "publishedTime": "2026-09-18T01:00:00Z",
+      "snippet": "Obvious low-value non-financial content."
+    },
+    {
+      "queryId": "rates__this_week",
+      "topicId": "rates",
+      "timeWindow": "this week",
+      "title": "Old bond market story from last month",
+      "url": "https://www.archive-bonds.com/old-yields",
+      "source": "Archive Bonds",
+      "publishedTime": "2026-08-01T12:00:00Z",
+      "snippet": "Stale item beyond freshness window should be filtered."
+    },
+    {
+      "queryId": "earnings__this_week",
+      "topicId": "earnings",
+      "timeWindow": "this week",
+      "title": "Major chipmaker quarterly earnings beat estimates",
+      "url": "https://www.chip-earnings.com/q-results-2026-09",
+      "source": "Chip Earnings",
+      "publishedTime": "2026-09-17T21:00:00Z",
+      "snippet": "A large semiconductor company reported quarterly revenue and EPS above consensus."
+    },
+    {
+      "queryId": "fx__today",
+      "topicId": "fx",
+      "timeWindow": "today",
+      "title": "Yen slides after BOJ decision",
+      "url": "https://www.fx-daily.com/yen-after-boj",
+      "source": "FX Daily",
+      "publishedTime": "2026-09-18T05:00:00Z",
+      "snippet": "USD/JPY jumped after the Bank of Japan rate hike announcement."
+    }
+  ]
+}

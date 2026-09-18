@@ -13,3 +13,9 @@ data/news/runs/run-*/
 # Pipeline-layer urls already sent to integrate (local runtime)
 data/news/pipeline-seen.json
 data/news/bootstrap-state.json
+
+# Future Event Discovery calendar runtime (keep schema/contracts)
+data/events/calendar/*.json
+!data/events/calendar/*.contract.json
+!data/events/calendar/index.example.json
+!data/events/calendar/schemaVersion.json

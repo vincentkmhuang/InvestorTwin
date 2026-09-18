@@ -121,6 +121,7 @@ def strip_collect_meta_for_integrate(news_list):
     keep_keys = (
         "id", "source", "title", "publishedTime", "published", "url",
         "summary", "content", "subject", "eventRef",
+        "provenance", "factConfidence",
     )
     out = []
     for item in news_list:
@@ -143,6 +144,7 @@ ADAPTER_BY_SOURCE = {
     "bls-empsit-rss": ("collect-bls-empsit-rss.py", "collect_bls_empsit_rss"),
     "eia-today-energy-rss": ("collect-eia-today-energy-rss.py", "collect_eia_today_energy_rss"),
     "eia-press-rss": ("collect-eia-press-rss.py", "collect_eia_press_rss"),
+    "web-discovery-daily": ("collect-web-discovery.py", "collect_web_discovery"),
 }
 
 
@@ -163,6 +165,8 @@ def fixture_applies_to_source(source_id, fixture_path):
         return source_id == "bls-empsit-rss"
     if "bls-cpi" in name or ("bls" in name and "cpi" in name):
         return source_id == "bls-cpi-rss"
+    if "discovery" in name or "p2-047" in name:
+        return source_id == "web-discovery-daily"
     if "eia-press" in name or ("eia" in name and "press" in name):
         return source_id == "eia-press-rss"
     if "eia-today" in name or "todayinenergy" in name or ("eia" in name and "today" in name):

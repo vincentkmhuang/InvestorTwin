@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- FIXTURE ONLY — fresh-dated Fed RSS for P2-051 E2E (within Brief freshness window). -->
+<rss version="2.0">
+  <channel>
+    <title>[FIXTURE] FRB Press Release - P2-051</title>
+    <link>https://www.federalreserve.gov/feeds/feeds.htm</link>
+    <description>p2-051 Fed Press RSS fixture</description>
+    <language>en</language>
+    <item>
+      <title>[FIXTURE] Federal Reserve issues FOMC statement</title>
+      <link><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/monetary20260917a.htm]]></link>
+      <guid><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/monetary20260917a.htm]]></guid>
+      <description><![CDATA[The Federal Open Market Committee decided to maintain the target range for the federal funds rate.]]></description>
+      <category>Monetary Policy</category>
+      <pubDate><![CDATA[Wed, 17 Sep 2026 18:00:00 GMT]]></pubDate>
+    </item>
+    <item>
+      <title>[FIXTURE] Federal Reserve publishes Beige Book</title>
+      <link><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/other20260916a.htm]]></link>
+      <guid><![CDATA[https://www.federalreserve.gov/newsevents/pressreleases/other20260916a.htm]]></guid>
+      <description><![CDATA[The Federal Reserve published the latest Beige Book summary of economic conditions.]]></description>
+      <category>Other</category>
+      <pubDate><![CDATA[Tue, 16 Sep 2026 14:00:00 GMT]]></pubDate>
+    </item>
+  </channel>
+</rss>

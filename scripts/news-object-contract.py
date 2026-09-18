@@ -61,7 +61,7 @@ def normalize_news_object_v1(news, require_collect_url=False):
     evaluate = load_evaluate_module()
     core = evaluate.news_from(news)
     # Preserve optional collect-store metadata without inventing evaluation fields.
-    for key in ("id", "sourceId", "collectedAt", "collectRunId"):
+    for key in ("id", "sourceId", "collectedAt", "collectRunId", "provenance", "factConfidence"):
         if key in news and news.get(key) is not None:
             core[key] = news.get(key)
     if require_collect_url and not core.get("url"):
@@ -69,6 +69,20 @@ def normalize_news_object_v1(news, require_collect_url=False):
     if not core.get("id") and core.get("url"):
         core["id"] = str(core["url"]).strip()
     return core
+
+
+def assert_discovery_provenance(news):
+    """P2-047: Discovery News Objects must carry unverified discovery markers."""
+    if not isinstance(news, dict):
+        fail("Discovery News Object must be an object")
+    if str(news.get("provenance") or "").strip() != "discovery":
+        fail("Discovery News Object requires provenance=discovery")
+    if str(news.get("factConfidence") or "").strip() != "unverified":
+        fail("Discovery News Object requires factConfidence=unverified")
+    if "content" in news and news.get("content") is not None:
+        fail("Discovery must not store full-text content; use summary snippet only")
+    assert_no_forbidden_fields(news)
+    return True
 
 
 def check_news_store_layout(root=None):

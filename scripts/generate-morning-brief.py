@@ -63,13 +63,29 @@ MAX_TODAY_THINGS = 3
 MATERIAL_FLOW = 50.0
 MARKET_STATUS_PREFIX = "市場狀態｜"
 EVENT_PREFIX = "事件｜"
-MAX_BRIEF_EVENTS = 3
+MAX_BRIEF_EVENTS = 3  # legacy Today-layer cap alias; market sections use MAX_MARKET_SECTION_EVENTS
+MAX_MARKET_SECTION_EVENTS = 5
+MAX_KEY_EVENTS = 5  # P2-050 Key Events from calendar store
 MIN_EVENT_IMPORTANCE = 3
 EVENT_RELEVANCE_OK = ("High", "Medium")
 # Event freshness (P2-022 Step 2): keep Brief date-honest; never treat stale as "yesterday".
 MAX_BRIEF_EVENT_AGE_DAYS = 7
 ELEVATE_EVENT_MAX_AGE_DAYS = 2
 HANDOFF_REL = os.path.join("data", "research-candidates-handoff.json")
+CALENDAR_REL = os.path.join("data", "events", "calendar")
+# Simple Key Events ranking — no AI. Lower = more important.
+KEY_EVENT_TYPE_RANK = {
+    "central_bank": 0,
+    "macro_release": 1,
+    "policy": 2,
+    "geopolitics": 3,
+    "earnings": 4,
+    "corporate_event": 5,
+    "market_event": 6,
+    "other": 7,
+}
+KEY_EVENT_CONFIDENCE_RANK = {"verified": 0, "unverified": 1, "unknown": 2}
+KEY_EVENT_PROVENANCE_RANK = {"official": 0, "discovery": 1}
 TAIWAN_MARKERS = (
     "taiwan", "taiex", "twse", "tpex", "mops",
     "台股", "台灣", "臺灣", "台北", "臺北",
@@ -89,6 +105,69 @@ def relevance_ok(value):
     if "medium" in lowered and "low" not in lowered:
         return True
     return False
+
+
+def market_event_eligible(packet):
+    """Market news layer (Executive / Global / Taiwan): importance only — not personal relevance."""
+    try:
+        importance = int(packet.get("importance"))
+    except (TypeError, ValueError):
+        return False
+    if importance >= MIN_EVENT_IMPORTANCE:
+        return True
+    return is_significant_macro_rates_event(packet)
+
+
+def section_event_eligible(packet):
+    """Today / personal gate: research-card / personal investment relevance applies here."""
+    try:
+        importance = int(packet.get("importance"))
+    except (TypeError, ValueError):
+        return False
+    relevance = str(packet.get("relevance") or "").strip()
+    if importance < MIN_EVENT_IMPORTANCE and "high" not in relevance.lower():
+        return False
+    return relevance_ok(relevance)
+
+
+def is_significant_macro_rates_event(packet):
+    """Official-scale Macro / Rates / FOMC. Not every macro headline."""
+    try:
+        importance = int(packet.get("importance"))
+    except (TypeError, ValueError):
+        return False
+    if importance < 4:
+        return False
+    if str(packet.get("eventType") or "").strip() != "Macro / Rates":
+        return False
+    identity = " ".join([
+        str(packet.get("eventId") or ""),
+        str(packet.get("subject") or ""),
+        str(packet.get("source") or ""),
+        str(packet.get("url") or ""),
+    ]).lower()
+    markers = (
+        "fomc",
+        "federal-reserve",
+        "federal reserve",
+        "federalreserve.gov",
+        "federal reserve press",
+    )
+    return any(marker in identity for marker in markers)
+
+
+def executive_event_eligible(packet):
+    """Executive is market-importance ranked; research-card relevance is not a hard exclude."""
+    if market_event_eligible(packet):
+        return True
+    return is_significant_macro_rates_event(packet)
+
+
+GENERIC_WHAT_MARKERS = (
+    "報導提出新的事件敘事",
+    "報導提出新的事件故事",
+    "細節仍待 Evidence 確認",
+)
 
 # Canonical Research Card ids only. Unmapped instruments stay unselected.
 INSTRUMENT_MAP = {
@@ -523,8 +602,8 @@ def _event_region(event, news_rows, source):
     return "global"
 
 
-def collect_evaluated_events(root, brief_date):
-    """Read-only handoff adapter: evaluated Events only (Candidate not required)."""
+def _collect_event_packets(root, brief_date):
+    """Read-only handoff packets. No relevance gate and no Brief-size cap."""
     payload = load_handoff_payload(root)
     if not payload:
         return []
@@ -538,9 +617,10 @@ def collect_evaluated_events(root, brief_date):
             events_by_id[eid] = row
     news_by_id = {}
     for row in news:
-        nid = str(row.get("id") or "").strip()
-        if nid:
-            news_by_id[nid] = row
+        for key in (row.get("id"), row.get("url")):
+            nid = str(key or "").strip()
+            if nid:
+                news_by_id[nid] = row
 
     packets = []
     for evaluation in evaluations:
@@ -565,11 +645,25 @@ def collect_evaluated_events(root, brief_date):
         except (TypeError, ValueError):
             continue
         relevance = str(evaluation.get("relevance") or "").strip()
-        # High-relevance events may still have thin importance from evaluate heuristics.
-        if importance < MIN_EVENT_IMPORTANCE and "high" not in relevance.lower():
+
+        # P2-048: Discovery-only unverified events must not enter Morning Brief sections.
+        if evaluation.get("discoveryOnly") is True:
             continue
-        if not relevance_ok(relevance):
-            continue
+        if str(evaluation.get("evidenceConfidence") or "").strip() == "unverified":
+            # Extra guard when discoveryOnly flag missing on older handoff rows.
+            news_refs = event.get("newsRefs") or []
+            discovery_hits = 0
+            official_hits = 0
+            for ref in news_refs:
+                item = news_by_id.get(str(ref).strip())
+                if not isinstance(item, dict):
+                    continue
+                if str(item.get("provenance") or "").strip() == "discovery":
+                    discovery_hits += 1
+                else:
+                    official_hits += 1
+            if discovery_hits and not official_hits:
+                continue
 
         news_rows = []
         for ref in event.get("newsRefs") or []:
@@ -621,10 +715,12 @@ def collect_evaluated_events(root, brief_date):
         url = ""
         published_time = ""
         news_title = ""
+        news_summary = ""
         if news_rows:
             url = str(news_rows[0].get("url") or "").strip()
             published_time = str(news_rows[0].get("publishedTime") or "").strip()
             news_title = str(news_rows[0].get("title") or "").strip()
+            news_summary = str(news_rows[0].get("summary") or "").strip()
 
         # Candidate eligibility is intentionally ignored — Event ≠ Candidate.
         packets.append({
@@ -640,20 +736,439 @@ def collect_evaluated_events(root, brief_date):
             "why": why,
             "factTitle": fact_title,
             "newsTitle": news_title or None,
+            "newsSummary": news_summary or None,
             "source": source,
             "url": url or None,
             "publishedTime": published_time or None,
             "region": _event_region(event, news_rows, source),
             "impact": evaluation.get("impact") if isinstance(evaluation.get("impact"), dict) else {},
+            "factClaims": _claim_texts(what_changed.get("FACT")),
         })
+    return packets
 
+
+def collect_market_section_events(root, brief_date, region=None):
+    """Global / Taiwan market-news packets. Importance-ranked; no personal-relevance gate."""
+    packets = []
+    for packet in _collect_event_packets(root, brief_date):
+        if not market_event_eligible(packet):
+            continue
+        if region is not None and packet.get("region") != region:
+            continue
+        packets.append(packet)
+    packets.sort(key=_executive_sort_key)
+    packets = _dedup_packets_by_event_id(packets)
+    return packets[:MAX_MARKET_SECTION_EVENTS]
+
+
+def collect_today_candidate_events(root, brief_date):
+    """Today personal-attention packets. Research-card relevance still filters here."""
+    packets = [
+        packet for packet in _collect_event_packets(root, brief_date)
+        if section_event_eligible(packet)
+        and int(packet.get("ageDays") or 999) <= ELEVATE_EVENT_MAX_AGE_DAYS
+    ]
     packets.sort(key=lambda row: (
         -_event_rank_score(row),
         -int(row.get("importance") or 0),
         row.get("when") or "",
         row.get("eventId") or "",
     ))
+    packets = _dedup_packets_by_event_id(packets)
+    return packets[:MAX_TODAY_THINGS]
+
+
+def collect_evaluated_events(root, brief_date):
+    """Backward-compatible Today/personal candidates (not Global/Taiwan market layer)."""
+    packets = [
+        packet for packet in _collect_event_packets(root, brief_date)
+        if section_event_eligible(packet)
+    ]
+    packets.sort(key=lambda row: (
+        -_event_rank_score(row),
+        -int(row.get("importance") or 0),
+        row.get("when") or "",
+        row.get("eventId") or "",
+    ))
+    packets = _dedup_packets_by_event_id(packets)
     return packets[:MAX_BRIEF_EVENTS]
+
+
+def _dedup_packets_by_event_id(packets):
+    """Keep first occurrence of each eventId (caller should sort first when order matters)."""
+    seen = set()
+    out = []
+    for packet in packets:
+        eid = str(packet.get("eventId") or "").strip()
+        if not eid or eid in seen:
+            continue
+        seen.add(eid)
+        out.append(packet)
+    return out
+
+
+def _executive_type_weight(packet):
+    event_type = str(packet.get("eventType") or "").strip()
+    if is_significant_macro_rates_event(packet):
+        return 3
+    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
+        return 2
+    return 1
+
+
+def _executive_significance_weight(packet):
+    if not is_significant_macro_rates_event(packet):
+        return 1
+    title = str(packet.get("newsTitle") or "").lower()
+    if "fomc statement" in title or "issues fomc" in title:
+        return 3
+    source = str(packet.get("source") or "").lower()
+    if "federal reserve press" in source:
+        return 2
+    return 1
+
+
+def _executive_sort_key(packet):
+    """Freshness, importance, event type, event significance — not research-card relevance."""
+    importance = int(packet.get("importance") or 0)
+    age = int(packet.get("ageDays") if packet.get("ageDays") is not None else 99)
+    return (
+        -importance,
+        age,
+        -_executive_type_weight(packet),
+        -_executive_significance_weight(packet),
+        str(packet.get("eventId") or ""),
+    )
+
+
+def _dedup_executive_events(packets):
+    """Collapse one FOMC / official-rates cluster; keep other events distinct."""
+    chosen = {}
+    order = []
+    for packet in packets:
+        key = "fomc-official" if _is_fed_hike_family(packet) else str(
+            packet.get("eventId") or ""
+        )
+        if not key:
+            continue
+        if key not in chosen:
+            chosen[key] = packet
+            order.append(key)
+            continue
+        if _executive_sort_key(packet) < _executive_sort_key(chosen[key]):
+            prev = chosen[key]
+            merged = dict(packet)
+            merged["relatedCopy"] = list(prev.get("relatedCopy") or []) + list(
+                packet.get("relatedCopy") or []
+            )
+            chosen[key] = merged
+            continue
+        prev = chosen[key]
+        prev["relatedCopy"] = list(prev.get("relatedCopy") or []) + list(
+            packet.get("relatedCopy") or []
+        )
+    return [chosen[key] for key in order]
+
+
+def _is_generic_what(text):
+    blob = str(text or "")
+    return any(marker in blob for marker in GENERIC_WHAT_MARKERS)
+
+
+def _event_day_label(value):
+    day = parse_event_date(value)
+    if not day:
+        return ""
+    parts = day.split("-")
+    if len(parts) != 3:
+        return day
+    return str(int(parts[1])) + "/" + str(int(parts[2]))
+
+
+def _as_of_day(item):
+    row = item.get("row") if isinstance(item, dict) else {}
+    return parse_event_date((row or {}).get("asOf"))
+
+
+def _hike_fact_from_text(text):
+    """Return 25bp / hike / None from already-collected copy."""
+    blob = str(text or "")
+    if not blob:
+        return None
+    lowered = blob.lower()
+    if "預估" in blob or "即將升息" in blob or "靜待" in blob:
+        if not any(token in blob for token in ("宣布升息", "升息1碼", "升息一碼")):
+            return None
+    confirmed = any(token in blob for token in ("宣布升息", "升息1碼", "升息一碼", "升息 1 碼"))
+    confirmed = confirmed or "0.25" in blob or "25bp" in lowered or "25 bp" in lowered
+    if confirmed and ("升息" in blob or "rate hike" in lowered):
+        return "25bp"
+    if "升息" in blob or "rate hike" in lowered:
+        return "hike"
+    return None
+
+
+def _extract_target_range(text):
+    blob = str(text or "")
+    if not blob:
+        return None
+    patterns = (
+        r"目標區間(?:升至|上調至|調整至|調升至)?\s*(\d+\.\d+)\s*%?\s*[～~\-至到]+\s*(\d+\.\d+)\s*%?",
+        r"target range[^\d]{0,80}(\d+\.\d+)\s*(?:percent|%)?\s*(?:to|–|-|—)\s*(\d+\.\d+)",
+        r"federal funds rate[^\d]{0,80}(\d+\.\d+)\s*(?:percent|%)?\s*(?:to|–|-|—)\s*(\d+\.\d+)",
+        r"(\d+\.\d+)\s*%\s*[～~\-至]\s*(\d+\.\d+)\s*%",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, blob, re.I)
+        if not match:
+            continue
+        low, high = match.group(1), match.group(2)
+        try:
+            if float(high) <= float(low):
+                continue
+        except ValueError:
+            continue
+        if "目標" in blob or "target range" in blob.lower() or "federal funds" in blob.lower() or "區間" in blob:
+            return low, high
+        if pattern.startswith(r"(\d+\.\d+)"):
+            continue
+        return low, high
+    return None
+
+
+def _is_fed_hike_family(packet):
+    if is_significant_macro_rates_event(packet):
+        return True
+    blob = " ".join([
+        str(packet.get("eventId") or ""),
+        str(packet.get("subject") or ""),
+        str(packet.get("newsTitle") or ""),
+        str(packet.get("newsSummary") or ""),
+        str(packet.get("source") or ""),
+    ]).lower()
+    if not any(token in blob or token in (packet.get("newsTitle") or "") for token in (
+        "fed", "fomc", "federal", "聯準會",
+    )):
+        return False
+    return _hike_fact_from_text(" ".join(_packet_copy_blobs(packet))) == "25bp"
+
+
+def _synthesize_fed_facts(packet):
+    blobs = _packet_copy_blobs(packet)
+    joined = "\n".join(blobs)
+    hike = None
+    range_pair = None
+    first_hike = "2023年以來" in joined or "3年多以來首度升息" in joined or "3年多以來首度" in joined
+    ended_easing = "結束3年的降息" in joined or "結束3年" in joined
+    for blob in blobs:
+        hit = _hike_fact_from_text(blob)
+        if hit == "25bp":
+            hike = "25bp"
+        elif hit == "hike" and hike is None:
+            hike = "hike"
+        found_range = _extract_target_range(blob)
+        if found_range:
+            range_pair = found_range
+    if not range_pair:
+        range_pair = _extract_target_range(joined)
+    return {
+        "hike": hike,
+        "range": range_pair,
+        "first_hike": first_hike,
+        "ended_easing": ended_easing,
+    }
+
+
+def _packet_copy_blobs(packet):
+    blobs = [
+        str(packet.get("newsTitle") or ""),
+        str(packet.get("newsSummary") or ""),
+        str(packet.get("what") or ""),
+    ]
+    for claim in packet.get("factClaims") or []:
+        blobs.append(str(claim))
+    for extra in packet.get("relatedCopy") or []:
+        blobs.append(str(extra))
+    return [blob for blob in blobs if blob.strip()]
+
+
+def _attach_related_copy(packet, news_rows):
+    """Same-day official + CNA Fed hike copy, merged into one Executive event."""
+    if not _is_fed_hike_family(packet) and not is_significant_macro_rates_event(packet):
+        return []
+    when = parse_event_date(packet.get("when"))
+    found = []
+    seen = set()
+    for row in news_rows or []:
+        if not isinstance(row, dict):
+            continue
+        pub = parse_event_date(row.get("publishedTime"))
+        if when and pub and pub != when:
+            continue
+        blob = " ".join([
+            str(row.get("title") or ""),
+            str(row.get("summary") or ""),
+        ]).strip()
+        if not blob or blob in seen:
+            continue
+        identity = blob.lower()
+        if not any(token in identity or token in blob for token in (
+            "fed", "fomc", "federal reserve", "聯準會",
+        )):
+            continue
+        official = "fomc statement" in identity or "federal reserve press" in str(row.get("source") or "").lower()
+        if official or _hike_fact_from_text(blob) == "25bp" or _extract_target_range(blob):
+            seen.add(blob)
+            found.append(blob)
+    return found
+
+
+def executive_narrative_worthy(packet):
+    """Keep Executive for real events; do not pad with UNKNOWN / generic Other."""
+    if is_significant_macro_rates_event(packet):
+        return True
+    if not market_event_eligible(packet):
+        return False
+    subject = str(packet.get("subject") or "").strip()
+    if not subject or subject.upper() == "UNKNOWN":
+        return False
+    event_type = str(packet.get("eventType") or "").strip()
+    try:
+        importance = int(packet.get("importance") or 0)
+    except (TypeError, ValueError):
+        importance = 0
+    if event_type in ("", "Other") and importance < 4:
+        return False
+    title = str(packet.get("newsTitle") or "").strip()
+    wc = ""
+    changed = packet.get("whatChanged")
+    if isinstance(changed, dict):
+        wc = str(changed.get("summary") or "").strip()
+    if not title and _is_generic_what(wc):
+        return False
+    return True
+
+
+def executive_what_happened(packet, brief_date=None):
+    """newsTitle / explicit FACT → whatChanged → UNKNOWN. Synthesize same-event sources."""
+    _ = brief_date
+    day = _event_day_label(packet.get("when") or packet.get("publishedTime"))
+    title = str(packet.get("newsTitle") or "").strip()
+    official = "fomc statement" in title.lower() or "issues fomc" in title.lower()
+    fed_event = is_significant_macro_rates_event(packet) or official or _is_fed_hike_family(packet)
+    if fed_event:
+        facts = _synthesize_fed_facts(packet)
+        head = "Fed"
+        if day:
+            head += " " + day
+        parts = []
+        if facts.get("hike") == "25bp":
+            parts.append(head + " 升息 25bp")
+        elif facts.get("hike") == "hike":
+            parts.append(head + " 升息")
+        else:
+            parts.append(head + " 發布 FOMC statement")
+        if facts.get("range"):
+            low, high = facts["range"]
+            parts.append("聯邦基金利率目標區間升至 " + low + "%～" + high + "%")
+        elif facts.get("first_hike"):
+            parts.append("為 2023 年以來首度調升利率")
+        return "，".join(parts)
+    facts = [str(row).strip() for row in (packet.get("factClaims") or []) if str(row).strip()]
+    concrete_facts = [row for row in facts if not _is_generic_what(row) and not row.startswith("新聞提及：")]
+    if title and not _is_generic_what(title):
+        return _one_sentence(title, 110)
+    if concrete_facts:
+        return _one_sentence(concrete_facts[0], 110)
+    changed = packet.get("whatChanged") if isinstance(packet.get("whatChanged"), dict) else {}
+    summary = str(changed.get("summary") or packet.get("what") or "").strip()
+    if summary and not _is_generic_what(summary):
+        return _one_sentence(summary, 110)
+    return None
+
+
+def executive_why_important(packet, by_id):
+    """Event-specific market meaning. Do not reuse one generic sentence across events."""
+    by_id = by_id or {}
+    pic = market_picture(by_id)
+    event_day = parse_event_date(packet.get("when"))
+    event_type = str(packet.get("eventType") or "").strip()
+    if is_significant_macro_rates_event(packet) or event_type == "Macro / Rates" or _is_fed_hike_family(packet):
+        bits = []
+        us10y = by_id.get("US10Y")
+        if us10y and is_valued((us10y.get("row") if isinstance(us10y, dict) else {}) or {}):
+            row = us10y.get("row") or {}
+            level = fmt_number(row.get("value"), row.get("unit") or "percent")
+            as_of = _as_of_day(us10y)
+            stamp = _event_day_label(as_of) if as_of else ""
+            piece = "US10Y 約 " + (level or "UNKNOWN")
+            if stamp:
+                piece += "（" + stamp
+                if event_day and as_of and as_of < event_day:
+                    piece += "，會議前"
+                piece += "）"
+            bits.append(piece)
+        dji = by_id.get("DJI")
+        nasdaq = by_id.get("Nasdaq")
+        sox = by_id.get("SOX")
+        equity_bits = []
+        for item, name in ((dji, "道瓊"), (nasdaq, "Nasdaq"), (sox, "SOX")):
+            if not item or not is_valued((item.get("row") if isinstance(item, dict) else {}) or {}):
+                continue
+            as_of = _as_of_day(item)
+            direction = _direction_label(change_direction(item))
+            stamp = _event_day_label(as_of) if as_of else ""
+            piece = name + " " + direction
+            if stamp:
+                piece += "（" + stamp + "）"
+            equity_bits.append(piece)
+        if equity_bits:
+            bits.append("、".join(equity_bits))
+        if not bits:
+            return "市場 Evidence 不足，升息後的利率與股價位置目前 UNKNOWN"
+        bits.append("以上是目前可見的價格位置，不是升息已被完整定價的因果")
+        return "；".join(bits)
+    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
+        sox_d = pic.get("sox_d") or "unknown"
+        nq_d = pic.get("nq_d") or "unknown"
+        return (
+            "這是 AI / 半導體平台或產品敘事，不是訂單確認；"
+            "SOX " + _direction_label(sox_d) + "、Nasdaq " + _direction_label(nq_d)
+            + "，只能當成風險偏好觀察"
+        )
+    title = str(packet.get("newsTitle") or packet.get("subject") or "該事件")
+    return "這則消息與「" + _one_sentence(title, 40) + "」有關，但還不能單獨改寫投資結論"
+
+
+def executive_unknown_line(packet, what):
+    """Unknown only for missing facts — do not wrap a known event as UNKNOWN."""
+    what_text = str(what or "")
+    if is_significant_macro_rates_event(packet) or "Fed" in what_text or "FOMC" in what_text:
+        return "後續利率路徑與是否再升息，目前 UNKNOWN"
+    event_type = str(packet.get("eventType") or "")
+    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
+        return "是否代表實際訂單增加或營收已確認成長，目前 UNKNOWN"
+    return "關鍵結果仍待確認"
+
+
+def collect_executive_events(root, brief_date):
+    """Executive candidates. Relevance is not a hard exclude for significant Macro / Rates."""
+    payload = load_handoff_payload(root)
+    news_rows = [row for row in (payload.get("news") or []) if isinstance(row, dict)] if payload else []
+    packets = []
+    for packet in _collect_event_packets(root, brief_date):
+        if int(packet.get("ageDays") or 999) > ELEVATE_EVENT_MAX_AGE_DAYS:
+            continue
+        if not executive_event_eligible(packet):
+            continue
+        if not executive_narrative_worthy(packet):
+            continue
+        row = dict(packet)
+        row["relatedCopy"] = _attach_related_copy(row, news_rows)
+        packets.append(row)
+    packets = _dedup_executive_events(packets)
+    packets.sort(key=_executive_sort_key)
+    return packets[:MAX_EXEC_SIGNALS]
 
 
 def _event_rank_score(packet):
@@ -1569,22 +2084,15 @@ def _short_evidence_fact(item):
 def interpret_event_block(packet, brief_date, by_id=None):
     """Executive reader block: What / Why / Unknown in natural Chinese."""
     by_id = by_id or {}
-    intel = build_event_intelligence(packet, brief_date, by_id=by_id)
-    meaning = intel.get("eventEvidenceMeaning") or {}
-    ev = intel.get("event") or {}
-    subject = str(ev.get("subject") or packet.get("subject") or "").strip() or "事件"
-    label = _scan_label(subject)
-    what = _one_sentence(intel.get("whatChanged") or f"{label}相關討論升溫", 90)
-    why = _one_sentence(
-        meaning.get("inference") or packet.get("why") or "投資相關性待市場證據確認。",
-        110,
-    )
-    unknown = _one_sentence(
-        (meaning.get("unknown") or intel.get("unknown") or ["關鍵結果仍待確認。"])[0],
-        90,
-    )
+    ev_subject = str(packet.get("subject") or "").strip() or "事件"
+    label = _scan_label(ev_subject)
+    what = executive_what_happened(packet, brief_date)
+    why = executive_why_important(packet, by_id)
+    unknown = executive_unknown_line(packet, what)
+    if not what or _is_generic_what(what):
+        return None
     return (
-        f"目前資料顯示，{what}。"
+        f"目前資料顯示，【{label}】{what}。"
         f"值得注意的是，{_ends_period(why)}"
         f"目前還無法確認{_bare_unknown(unknown)}。"
     )
@@ -1804,21 +2312,38 @@ def compose_taiwan_section(by_id, event_items, owned=None):
 
 
 def build_executive_summary(selected, elevate_packets=None, brief_date=None, relationships=None):
-    """Reader-first: events, else one market inference. Never 'no news, see below'."""
+    """Reader-first: events, else one market inference. Never pad generic slots to 3."""
     elevate_packets = elevate_packets or []
     _ = relationships
     by_id = selected_map(selected)
     ranked_events = sorted(
         elevate_packets,
-        key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
+        key=_executive_sort_key,
     )[:MAX_EXEC_SIGNALS]
+    blocks = []
+    used_what = set()
+    used_why = set()
     if ranked_events and brief_date:
-        blocks = [
-            interpret_event_block(packet, brief_date, by_id=by_id)
-            for packet in ranked_events
-        ]
-        lines = [f"{index}. {text}" for index, text in enumerate(blocks, start=1)]
-        return "\n\n".join(lines), blocks
+        for packet in ranked_events:
+            what = executive_what_happened(packet, brief_date)
+            why = executive_why_important(packet, by_id)
+            text = interpret_event_block(packet, brief_date, by_id=by_id)
+            if not text:
+                continue
+            what_key = _one_sentence(what or "", 80)
+            why_key = _one_sentence(why or "", 80)
+            if what_key and what_key in used_what:
+                continue
+            if why_key and why_key in used_why:
+                continue
+            used_what.add(what_key)
+            used_why.add(why_key)
+            blocks.append(text)
+            if len(blocks) >= MAX_EXEC_SIGNALS:
+                break
+        if blocks:
+            lines = [f"{index}. {text}" for index, text in enumerate(blocks, start=1)]
+            return "\n\n".join(lines), blocks
     if not selected:
         return INSUFFICIENT_BRIEF, []
     text, kind = interpret_market_exec_block(by_id)
@@ -1859,17 +2384,27 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
                 90,
             )
             why = _one_sentence(
-                meaning.get("inference") or packet.get("why") or "與研究主題相關，需對照市場證據。",
+                meaning.get("inference")
+                or packet.get("why")
+                or "與既有研究方向相關，今天要判斷是否提高投資注意力。",
                 100,
             )
-            next_imp = "確認後續官方日程、訂單或營收能否把這則消息變成可驗證的需求。"
-            prose = _today_prose(what, "這比較像需要對照市場證據，而不是已經完成的投資結論。", next_imp)
+            next_imp = "確認這則消息是否改變既有持倉或研究假設的機率，而不是把標題當成結論。"
+            prose = _today_prose(
+                what,
+                "對我的投資來說，這比較像需要對照既有研究假設，而不是已經完成的進出場結論。",
+                next_imp,
+            )
             if why and why not in prose:
-                prose = _today_prose(what, why, next_imp)
+                prose = _today_prose(
+                    what,
+                    "對我的投資來說，" + why.rstrip("。") + "。",
+                    next_imp,
+                )
             if prose == exec_text or (exec_text and prose in exec_text):
                 prose = _today_prose(
                     what,
-                    "今天要記住的是後續能否被訂單或營收驗證，而不是把報導標題當成結果。",
+                    "今天要記住的是這對既有研究假設意味什麼，而不是把報導標題當成結果。",
                     next_imp,
                 )
             evidence_ids = list(intel.get("relatedEvidence") or [])[:3]
@@ -1921,17 +2456,23 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
     return things[:MAX_TODAY_THINGS]
 
 
-def build_macro_lens(selected, elevate_packets=None, brief_date=None, relationships=None, owned=None):
-    """Up to 3 lenses: support / constrain / neutral + one why. No number dump."""
-    _ = elevate_packets
+def build_macro_lens(selected, elevate_packets=None, brief_date=None, relationships=None, owned=None, executive_packets=None):
+    """Next layer after Executive: what the macro backdrop means now. Do not copy Executive."""
     _ = brief_date
     _ = relationships
     owned = owned or set()
     by_id = selected_map(selected)
     pic = market_picture(by_id)
+    exec_rows = executive_packets if executive_packets is not None else (elevate_packets or [])
+    has_fomc = any(is_significant_macro_rates_event(row) for row in exec_rows)
     observations = []
     if pic["rates"]:
-        if "rates_constraint" in owned or (pic["rates_d"] == "上升" and pic["tech_up"]):
+        if has_fomc:
+            observations.append(
+                "【利率】限制。政策利率已被上調，接下來要看長天期利率與風險資產是否跟著重估，"
+                "而不是把會議當日行情直接當成新 regime。"
+            )
+        elif "rates_constraint" in owned or (pic["rates_d"] == "上升" and pic["tech_up"]):
             observations.append("【利率】限制。長天期利率仍是主要估值約束，目前還無法確認這已是 regime 改變。")
         elif pic["rates_d"] == "上升" and pic["tech_down"]:
             observations.append("【利率】限制。利率上升與股市回落同期，約束可能正在被定價。")
@@ -1962,10 +2503,140 @@ def build_macro_lens(selected, elevate_packets=None, brief_date=None, relationsh
     return observations[:3]
 
 
-def build_key_events(brief_date, previous=None, by_id=None):
-    """What to Watch: no carry-forward dates. Watchlist allowed when calendar is missing."""
-    _ = previous
-    _ = brief_date
+def load_calendar_events(root):
+    """Read Event Candidates from data/events/calendar/index.json (P2-050)."""
+    if not root:
+        return []
+    index_path = os.path.join(root, CALENDAR_REL, "index.json")
+    if not os.path.isfile(index_path):
+        return []
+    try:
+        payload = load_json(index_path)
+    except Exception:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    events = payload.get("events")
+    if isinstance(events, dict):
+        rows = list(events.values())
+    elif isinstance(events, list):
+        rows = events
+    else:
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def key_event_proximity_days(event_date, brief_date):
+    """Days from Brief date to event. Date-uncertain → near-term bucket (not last)."""
+    day = parse_event_date(event_date)
+    brief_day = parse_event_date(brief_date)
+    if day is None or brief_day is None:
+        # UNKNOWN / unparseable: still "what to watch soon", behind dated near events.
+        return 21
+    return (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(brief_day)).days
+
+
+def key_event_sort_key(candidate, brief_date):
+    """Proximity + type importance + confidence + source quality. No AI ranking."""
+    proximity = key_event_proximity_days(candidate.get("eventDate"), brief_date)
+    if proximity < 0:
+        proximity = 10_000
+    event_type = str(candidate.get("eventType") or "other")
+    confidence = str(candidate.get("confidence") or "unknown")
+    provenance = str(candidate.get("provenance") or "discovery")
+    return (
+        proximity,
+        KEY_EVENT_TYPE_RANK.get(event_type, 9),
+        KEY_EVENT_CONFIDENCE_RANK.get(confidence, 9),
+        KEY_EVENT_PROVENANCE_RANK.get(provenance, 9),
+        str(candidate.get("eventId") or ""),
+    )
+
+
+def calendar_candidate_eligible(candidate, brief_date):
+    """Keep upcoming / date-uncertain only; drop passed and past-dated rows."""
+    if not isinstance(candidate, dict):
+        return False
+    status = str(candidate.get("status") or "").strip()
+    if status == "passed":
+        return False
+    event_date = candidate.get("eventDate")
+    day = parse_event_date(event_date)
+    brief_day = parse_event_date(brief_date)
+    if day is not None and brief_day is not None and day < brief_day:
+        return False
+    if status in ("upcoming", "date-uncertain"):
+        return True
+    # Missing status: dated on/after Brief → keep; UNKNOWN date → date-uncertain.
+    if day is None:
+        return str(event_date or "").strip().upper() in ("", "UNKNOWN")
+    return day >= brief_day
+
+
+def format_key_event_when(candidate):
+    """Date only unless eventTime already present — never invent time."""
+    day = parse_event_date(candidate.get("eventDate"))
+    if day is None:
+        return ""
+    time_text = str(candidate.get("eventTime") or "").strip()
+    if time_text:
+        tz = str(candidate.get("timezone") or "").strip()
+        stamp = f"{day} {time_text}"
+        return f"{stamp} {tz}".strip() if tz else stamp
+    return day
+
+
+def key_event_why(candidate):
+    confidence = str(candidate.get("confidence") or "unknown")
+    provenance = str(candidate.get("provenance") or "discovery")
+    event_type = str(candidate.get("eventType") or "other")
+    if provenance == "official" and confidence == "verified":
+        return (
+            f"官方來源已確認日程（verified）。類型：{event_type}。"
+            "接下來值得注意的事件，不是新聞列表。"
+        )
+    return (
+        f"來源為 Discovery／媒體發現（{provenance}／{confidence}），尚未官方確認；"
+        "不得當成已確認事實。類型："
+        f"{event_type}。接下來值得注意的事件。"
+    )
+
+
+def calendar_to_key_event_item(candidate):
+    confidence = str(candidate.get("confidence") or "unknown")
+    provenance = str(candidate.get("provenance") or "discovery")
+    verified = provenance == "official" and confidence == "verified"
+    title = str(candidate.get("title") or "").strip()
+    if not title:
+        return None
+    if not verified:
+        if "尚未官方確認" not in title:
+            title = f"{title}（尚未官方確認）"
+    status = str(candidate.get("status") or "").strip()
+    if status == "date-uncertain" or parse_event_date(candidate.get("eventDate")) is None:
+        date_status = "unconfirmed"
+    elif verified:
+        date_status = "confirmed"
+    else:
+        date_status = "unconfirmed"
+    return {
+        "title": title,
+        "when": format_key_event_when(candidate),
+        "whyItMatters": key_event_why(candidate),
+        "kind": "calendar-event",
+        "dateStatus": date_status,
+        "confidence": confidence,
+        "provenance": provenance,
+        "eventType": str(candidate.get("eventType") or "other"),
+        "eventId": str(candidate.get("eventId") or ""),
+        "source": candidate.get("source"),
+        "sourceUrl": candidate.get("sourceUrl"),
+        "researchId": None,
+    }
+
+
+def build_key_events_fallback(by_id=None):
+    """Legacy watchlist when Calendar Store is empty."""
     pic = market_picture(by_id or {})
     events = [{
         "title": CALENDAR_UNKNOWN_TITLE,
@@ -2011,21 +2682,186 @@ def build_key_events(brief_date, previous=None, by_id=None):
     return events
 
 
-def build_market_temperature(by_id):
-    """Detect dashboard: value + asOf only. Never invent Gold/US2Y numbers."""
+def build_key_events(brief_date, previous=None, by_id=None, root=None):
+    """What to Watch from Calendar Store (P2-050). No carry-forward dates."""
+    _ = previous
+    calendar_rows = load_calendar_events(root)
+    eligible = [row for row in calendar_rows if calendar_candidate_eligible(row, brief_date)]
+    if not eligible:
+        return build_key_events_fallback(by_id=by_id)
+
+    eligible.sort(key=lambda row: key_event_sort_key(row, brief_date))
+    items = []
+    seen_ids = set()
+    seen_titles = set()
+    for row in eligible:
+        event_id = str(row.get("eventId") or "").strip()
+        if event_id and event_id in seen_ids:
+            continue
+        item = calendar_to_key_event_item(row)
+        if item is None:
+            continue
+        title_key = str(item.get("title") or "").strip().lower()
+        if title_key in seen_titles:
+            continue
+        if event_id:
+            seen_ids.add(event_id)
+        seen_titles.add(title_key)
+        items.append(item)
+        if len(items) >= MAX_KEY_EVENTS:
+            break
+    # 0–5 only; do not pad when fewer than 3.
+    return items
+
+
+def previous_valued_history(root, instrument, as_of):
+    """Latest valued history row with asOf strictly before the current observation."""
+    if not root or not instrument or not as_of:
+        return None
+    history_dir = os.path.join(root, "data", "evidence", "history", instrument)
+    if not os.path.isdir(history_dir):
+        return None
+    dated = []
+    for name in os.listdir(history_dir):
+        if not name.endswith(".json"):
+            continue
+        stamp = name[:-5]
+        if DATE_RE.match(stamp) and stamp < as_of:
+            dated.append(stamp)
+    if not dated:
+        return None
+    path = os.path.join(history_dir, sorted(dated)[-1] + ".json")
+    try:
+        row = load_json(path)
+    except Exception:
+        return None
+    if not isinstance(row, dict) or not is_valued(row):
+        return None
+    return row
+
+
+def _parse_temperature_number(value):
+    """Parse Evidence numeric / signed / percent-tagged strings; None if unreliable."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if not text or text.upper() == "UNKNOWN":
+        return None
+    text = text.replace(",", "").rstrip("%").strip()
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def evidence_change_dod_percent(row):
+    """Prefer explicit Evidence percentage fields when present on the same observation."""
+    if not isinstance(row, dict):
+        return None
+    for key in ("changeDoDPercent", "changePercent", "pctChangeDoD", "pctChange"):
+        if row.get(key) is None:
+            continue
+        parsed = _parse_temperature_number(row.get(key))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def resolve_temperature_changes(root, instrument, row):
+    """Return (changeDoD, changeDoDPercent). Prefer Evidence; else same-series prior."""
+    if not isinstance(row, dict):
+        return None, None
+
+    change = _parse_temperature_number(row.get("changeDoD")) if row.get("changeDoD") is not None else None
+    percent = evidence_change_dod_percent(row)
+    prior_value = (
+        _parse_temperature_number(row.get("priorValue"))
+        if row.get("priorValue") is not None
+        else None
+    )
+
+    as_of = str(row.get("asOf") or "").strip()
+    current = _parse_temperature_number(row.get("value"))
+
+    if (change is None or percent is None) and DATE_RE.match(as_of):
+        if prior_value is None or change is None:
+            prior_row = previous_valued_history(root, instrument, as_of)
+            if prior_row is not None and prior_value is None:
+                prior_value = _parse_temperature_number(prior_row.get("value"))
+
+    if change is None and current is not None and prior_value is not None:
+        change = current - prior_value
+
+    if percent is None and change is not None and prior_value not in (None, 0):
+        percent = (change / prior_value) * 100.0
+
+    return change, percent
+
+
+def resolve_temperature_change_dod(root, instrument, row):
+    """Prefer Evidence changeDoD; else current − prior same-series observation."""
+    change, _percent = resolve_temperature_changes(root, instrument, row)
+    return change
+
+
+def fmt_change_dod(change, unit):
+    """Signed display string for Temperature. None → caller writes UNKNOWN."""
+    try:
+        number = float(change)
+    except (TypeError, ValueError):
+        return None
+    if unit == "percent":
+        return f"{number:+.2f}"
+    if unit == "TWD_hundred_million":
+        return f"{number:+.1f}億"
+    if abs(number) >= 100:
+        return f"{number:+,.2f}"
+    return f"{number:+.2f}"
+
+
+def fmt_change_dod_percent(percent):
+    """Signed percent display for Temperature. None → caller writes UNKNOWN."""
+    try:
+        number = float(percent)
+    except (TypeError, ValueError):
+        return None
+    return f"{number:+.2f}%"
+
+
+def build_market_temperature(by_id, root=None):
+    """Detect dashboard: value + changeDoD + changeDoDPercent + asOf."""
     temperature = {}
+    unknown_row = {
+        "value": "UNKNOWN",
+        "changeDoD": "UNKNOWN",
+        "changeDoDPercent": "UNKNOWN",
+        "asOf": "UNKNOWN",
+    }
     for instrument, label in TEMPERATURE_DISPLAY:
         hit = by_id.get(instrument)
         row = (hit.get("row") if isinstance(hit, dict) else None) or {}
         if hit and is_valued(row):
-            number = fmt_number(row.get("value"), row.get("unit") or "index")
+            unit = row.get("unit") or "index"
+            number = fmt_number(row.get("value"), unit)
             as_of = str(row.get("asOf") or "").strip() or "UNKNOWN"
             if number is None:
-                temperature[label] = {"value": "UNKNOWN", "asOf": "UNKNOWN"}
+                temperature[label] = dict(unknown_row)
             else:
-                temperature[label] = {"value": number, "asOf": as_of}
+                change, percent = resolve_temperature_changes(root, instrument, row)
+                change_text = fmt_change_dod(change, unit)
+                percent_text = fmt_change_dod_percent(percent)
+                temperature[label] = {
+                    "value": number,
+                    "changeDoD": change_text if change_text is not None else "UNKNOWN",
+                    "changeDoDPercent": percent_text if percent_text is not None else "UNKNOWN",
+                    "asOf": as_of,
+                }
         else:
-            temperature[label] = {"value": "UNKNOWN", "asOf": "UNKNOWN"}
+            temperature[label] = dict(unknown_row)
     return temperature
 
 
@@ -2067,28 +2903,24 @@ def build_brief(root, evidence, previous):
     selected, excluded = select_evidence(root, evidence, date)
     by_id = selected_map(selected)
 
-    temperature = build_market_temperature(by_id)
+    temperature = build_market_temperature(by_id, root=root)
 
-    # Sprint 012 / P2-022 / P2-023 / P2-036: events + cross-evidence relationships.
-    event_packets = collect_evaluated_events(root, date)
-    elevate_packets = [
-        packet for packet in event_packets
-        if int(packet.get("ageDays") or 999) <= ELEVATE_EVENT_MAX_AGE_DAYS
-    ]
-    elevate_packets = sorted(
-        elevate_packets,
-        key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
-    )
+    # P2-045B: market-news layer (Exec/Global/Taiwan) vs personal Today layer.
+    market_global_packets = collect_market_section_events(root, date, region="global")
+    market_taiwan_packets = collect_market_section_events(root, date, region="taiwan")
+    today_packets = collect_today_candidate_events(root, date)
+    elevate_packets = list(today_packets)
+    executive_packets = collect_executive_events(root, date)
 
     relationships = build_cross_relationships(by_id)
     summary, exec_blocks = build_executive_summary(
         selected,
-        elevate_packets=elevate_packets,
+        elevate_packets=executive_packets,
         brief_date=date,
         relationships=relationships,
     )
     owned = set()
-    if elevate_packets:
+    if executive_packets or market_global_packets or market_taiwan_packets:
         owned.add("event")
     else:
         _text, kind = interpret_market_exec_block(by_id)
@@ -2101,12 +2933,11 @@ def build_brief(root, evidence, previous):
         brief_date=date,
         relationships=relationships,
         owned=owned,
+        executive_packets=executive_packets,
     )
 
     global_event_items = []
-    for packet in event_packets:
-        if packet["region"] != "global":
-            continue
+    for packet in market_global_packets:
         intel = build_event_intelligence(packet, date, by_id=by_id)
         global_event_items.append(event_brief_item(
             packet,
@@ -2118,9 +2949,7 @@ def build_brief(root, evidence, previous):
     )
 
     taiwan_event_items = []
-    for packet in event_packets:
-        if packet["region"] != "taiwan":
-            continue
+    for packet in market_taiwan_packets:
         intel = build_event_intelligence(packet, date, by_id=by_id)
         taiwan_event_items.append(event_brief_item(
             packet,
@@ -2146,7 +2975,7 @@ def build_brief(root, evidence, previous):
     carried_ai = []
     ai_items.extend(carried_ai)
 
-    events = build_key_events(date, previous=prev, by_id=by_id)
+    events = build_key_events(date, previous=prev, by_id=by_id, root=root)
     seen_titles = set()
     deduped_ai = []
     for item in ai_items:
@@ -2181,7 +3010,12 @@ def build_brief(root, evidence, previous):
         "_selection": {
             "selected": [item["instrument"] for item in selected],
             "excluded": [item["instrument"] for item in excluded],
-            "events": [packet["eventId"] for packet in event_packets],
+            "events": [
+                packet["eventId"]
+                for packet in (market_global_packets + market_taiwan_packets)
+            ],
+            "todayEvents": [packet["eventId"] for packet in elevate_packets],
+            "executiveEvents": [packet["eventId"] for packet in executive_packets],
         },
     }
 

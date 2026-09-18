@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "event-calendar-store",
+  "description": "P2-049/P2-050 Event Calendar Store. Consumed by Morning Brief Key Events (upcomingEvents).",
+  "contract": "data/events/calendar/event-candidate-v1.contract.json",
+  "committed": [
+    "schemaVersion.json",
+    "event-candidate-v1.contract.json",
+    "index.example.json",
+    ".gitkeep"
+  ],
+  "runtimeGitignored": [
+    "index.json",
+    "by-id/*.json"
+  ],
+  "notes": [
+    "Discovery finds upcoming events; official sources may verify.",
+    "P2-050: Morning Brief Key Events reads this store; unverified discovery must stay labeled unconfirmed.",
+    "publish-research-candidates-handoff.py must still refuse writing Candidate handoff into this tree."
+  ]
+}

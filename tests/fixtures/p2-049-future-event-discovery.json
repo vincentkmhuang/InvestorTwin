@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-049 Future Event Discovery fixtures — same detector for BOJ/PBoC/ECB/CPI/NFP",
+  "news": [
+    {
+      "id": "https://www.market-wire.com/boj-expected-friday",
+      "source": "Market Wire",
+      "title": "BOJ expected to announce rate decision Friday",
+      "publishedTime": "2026-09-17T08:00:00Z",
+      "url": "https://www.market-wire.com/boj-expected-friday",
+      "summary": "Markets expect the Bank of Japan to announce its interest rate decision on Friday after a two-day meeting.",
+      "subject": "central_banks",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm",
+      "source": "Bank of Japan",
+      "title": "Scheduled Dates of Monetary Policy Meetings — September 17-18, 2026",
+      "publishedTime": "2026-09-10T00:00:00Z",
+      "url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm",
+      "summary": "Monetary Policy Meeting scheduled for September 17 (Thurs.), 18 (Fri.), 2026.",
+      "subject": "BOJ",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.macro-desk.com/pboc-policy-this-week",
+      "source": "Macro Desk",
+      "title": "PBoC policy decision watched this week",
+      "publishedTime": "2026-09-16T04:00:00Z",
+      "url": "https://www.macro-desk.com/pboc-policy-this-week",
+      "summary": "Traders watch whether the People's Bank of China will adjust policy settings this week.",
+      "subject": "central_banks",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.rates-eu.com/ecb-meeting-upcoming",
+      "source": "Rates EU",
+      "title": "ECB monetary policy meeting upcoming next week",
+      "publishedTime": "2026-09-16T10:00:00Z",
+      "url": "https://www.rates-eu.com/ecb-meeting-upcoming",
+      "summary": "The European Central Bank is scheduled for an upcoming monetary policy meeting next week.",
+      "subject": "central_banks",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "source": "U.S. Bureau of Labor Statistics",
+      "title": "CPI release scheduled for upcoming week",
+      "publishedTime": "2026-09-15T12:00:00Z",
+      "url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "summary": "Consumer Price Index news release is scheduled on the BLS calendar for the upcoming week.",
+      "subject": "inflation",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.labor-watch.com/nfp-friday",
+      "source": "Labor Watch",
+      "title": "NFP jobs report due Friday",
+      "publishedTime": "2026-09-30T14:00:00Z",
+      "url": "https://www.labor-watch.com/nfp-friday",
+      "summary": "Markets position ahead of the nonfarm payrolls employment report due Friday.",
+      "subject": "employment",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.chip-earnings.com/preview-upcoming",
+      "source": "Chip Earnings",
+      "title": "Major semiconductor earnings scheduled this week",
+      "publishedTime": "2026-09-16T18:00:00Z",
+      "url": "https://www.chip-earnings.com/preview-upcoming",
+      "summary": "A major chipmaker is scheduled to report quarterly earnings results this week.",
+      "subject": "earnings",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.lifestyle-site.com/dating-tips",
+      "source": "Lifestyle",
+      "title": "Celebrity dating tips for autumn evenings",
+      "publishedTime": "2026-09-18T01:00:00Z",
+      "url": "https://www.lifestyle-site.com/dating-tips",
+      "summary": "Non-financial content should not create calendar events.",
+      "subject": "other",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    },
+    {
+      "id": "https://www.market-wire.com/boj-already-hiked",
+      "source": "Market Wire",
+      "title": "BOJ raised interest rates to 1.25%",
+      "publishedTime": "2026-09-18T06:00:00Z",
+      "url": "https://www.market-wire.com/boj-already-hiked",
+      "summary": "The Bank of Japan hiked its benchmark rate by 25bps — past decision, not an upcoming schedule.",
+      "subject": "central_banks",
+      "sourceId": "web-discovery-daily",
+      "provenance": "discovery",
+      "factConfidence": "unverified"
+    }
+  ]
+}

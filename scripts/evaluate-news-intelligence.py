@@ -206,7 +206,7 @@ def news_from(raw):
     validate_news_object(block)
     published = block.get("publishedTime") or block.get("published")
     summary = block.get("summary") or block.get("content")
-    return {
+    out = {
         "source": block.get("source"),
         "title": block.get("title"),
         "publishedTime": published,
@@ -215,6 +215,11 @@ def news_from(raw):
         "subject": block.get("subject"),
         "eventRef": block.get("eventRef"),
     }
+    # P2-048: keep Discovery provenance markers (never invent evaluation fields).
+    for key in ("provenance", "factConfidence", "sourceId"):
+        if key in block and block.get(key) is not None:
+            out[key] = block.get(key)
+    return out
 
 
 def coarse_event_type(raw_type, text):
@@ -483,6 +488,38 @@ def what_changed_bundle(news, event):
     }
 
 
+def is_discovery_news(news):
+    """P2-048: Discovery Evidence is never treated as verified Fact."""
+    if not isinstance(news, dict):
+        return False
+    if str(news.get("provenance") or "").strip() == "discovery":
+        return True
+    if str(news.get("sourceId") or "").strip() == "web-discovery-daily":
+        return True
+    return False
+
+
+def demote_discovery_status(status):
+    out = {
+        "FACT": [],
+        "ESTIMATE": list((status or {}).get("ESTIMATE") or []),
+        "INFERENCE": list((status or {}).get("INFERENCE") or []),
+        "UNKNOWN": list((status or {}).get("UNKNOWN") or []),
+    }
+    for claim in (status or {}).get("FACT") or []:
+        text = str(claim).strip()
+        if not text:
+            continue
+        if not text.startswith("Discovery unverified"):
+            text = "Discovery unverified｜" + text
+        if text not in out["ESTIMATE"]:
+            out["ESTIMATE"].append(text)
+    marker = "Discovery factConfidence=unverified；不得視為已驗證 FACT"
+    if marker not in out["UNKNOWN"]:
+        out["UNKNOWN"].append(marker)
+    return out
+
+
 def derive_evidence_status(news, event):
     text = blob([news.get("title"), news.get("summary"), event.get("what")])
     hay = lower(text)
@@ -504,12 +541,16 @@ def derive_evidence_status(news, event):
             "對 NVIDIA 長期獲利的實際影響",
             "對其他 AI accelerator 的實際影響",
         ])
+        if is_discovery_news(news):
+            return demote_discovery_status(status)
         return status
 
     bundle = what_changed_bundle(news, event)
     for key in SEPARATION_KEYS:
         for claim in bundle.get(key) or []:
             _append_unique(status[key], claim)
+    if is_discovery_news(news):
+        return demote_discovery_status(status)
     return status
 
 
@@ -565,6 +606,8 @@ def fact_supported(impact):
 
 
 def is_unconfirmed(news, event):
+    if is_discovery_news(news):
+        return True
     text = lower(blob([news.get("title"), news.get("summary"), event.get("what")]))
     return any(marker in text for marker in RUMOR_MARKERS)
 
@@ -574,6 +617,14 @@ def assess_candidate(importance, relevance, news, event, question, impact):
     relevance_maps = relevance in ("High", "Medium")
     first_gate = importance >= 3 or relevance_maps
     evidence_ok = fact_supported(impact) and not is_unconfirmed(news, event)
+    # P2-048: Discovery-only / unverified evidence must not become Research Candidates.
+    if is_discovery_news(news):
+        return {
+            "eligible": False,
+            "reason": "Discovery Evidence（factConfidence=unverified）不得直接成立 Research Candidate。",
+            "researchQuestion": None,
+            "stance": "Watch",
+        }
     eligible = (
         (not quote)
         and evidence_ok
@@ -705,6 +756,16 @@ def evaluate(raw, context=None):
     question = unresolved_question(raw, news, event)
     candidate = assess_candidate(importance, relevance, news, event, question, impact)
     what_changed = what_changed_bundle(news, event)
+    if is_discovery_news(news) and isinstance(what_changed, dict):
+        demoted = demote_discovery_status({
+            "FACT": what_changed.get("FACT") or [],
+            "ESTIMATE": what_changed.get("ESTIMATE") or [],
+            "INFERENCE": what_changed.get("INFERENCE") or [],
+            "UNKNOWN": what_changed.get("UNKNOWN") or [],
+        })
+        what_changed = dict(what_changed)
+        for key in SEPARATION_KEYS:
+            what_changed[key] = demoted.get(key) or []
     result = {
         "news": news,
         "event": event,

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-051 controlled Discovery search hits for E2E validation (volume-capped).",
+  "queries": [
+    {"queryId": "central_banks__upcoming", "topicId": "central_banks", "timeWindow": "upcoming", "q": "central bank rate decision upcoming"},
+    {"queryId": "inflation__upcoming", "topicId": "inflation", "timeWindow": "upcoming", "q": "CPI release scheduled"},
+    {"queryId": "employment__upcoming", "topicId": "employment", "timeWindow": "upcoming", "q": "NFP jobs report due"},
+    {"queryId": "semiconductor_ai__this_week", "topicId": "semiconductor_ai", "timeWindow": "this week", "q": "semiconductor AI earnings"},
+    {"queryId": "oil_energy__this_week", "topicId": "oil_energy", "timeWindow": "this week", "q": "oil crude inventory"},
+    {"queryId": "corporate_actions__today", "topicId": "corporate_actions", "timeWindow": "today", "q": "Taiwan market foreign flow"}
+  ],
+  "results": [
+    {
+      "queryId": "central_banks__upcoming",
+      "topicId": "central_banks",
+      "timeWindow": "upcoming",
+      "title": "BOJ expected to announce rate decision Friday",
+      "url": "https://www.market-wire.test/p2051/boj-expected-friday",
+      "source": "Market Wire",
+      "publishedTime": "2026-09-17T08:00:00Z",
+      "snippet": "Markets expect the Bank of Japan to announce its interest rate decision on Friday after a two-day meeting."
+    },
+    {
+      "queryId": "central_banks__upcoming",
+      "topicId": "central_banks",
+      "timeWindow": "upcoming",
+      "title": "PBoC policy decision watched this week",
+      "url": "https://www.macro-desk.test/p2051/pboc-policy-this-week",
+      "source": "Macro Desk",
+      "publishedTime": "2026-09-16T04:00:00Z",
+      "snippet": "Traders watch whether the People's Bank of China will adjust policy settings this week."
+    },
+    {
+      "queryId": "central_banks__upcoming",
+      "topicId": "central_banks",
+      "timeWindow": "upcoming",
+      "title": "ECB monetary policy meeting upcoming next week",
+      "url": "https://www.rates-eu.test/p2051/ecb-meeting-upcoming",
+      "source": "Rates EU",
+      "publishedTime": "2026-09-16T10:00:00Z",
+      "snippet": "The European Central Bank is scheduled for an upcoming monetary policy meeting next week."
+    },
+    {
+      "queryId": "central_banks__this_week",
+      "topicId": "central_banks",
+      "timeWindow": "this week",
+      "title": "Markets parse Fed FOMC statement after policy decision",
+      "url": "https://www.rates-watch.test/p2051/fed-fomc-media",
+      "source": "Rates Watch",
+      "publishedTime": "2026-09-17T19:00:00Z",
+      "snippet": "Media coverage of the Federal Reserve FOMC statement and federal funds rate decision."
+    },
+    {
+      "queryId": "inflation__upcoming",
+      "topicId": "inflation",
+      "timeWindow": "upcoming",
+      "title": "CPI release scheduled for upcoming week",
+      "url": "https://www.macro-desk.test/p2051/cpi-upcoming",
+      "source": "Macro Desk",
+      "publishedTime": "2026-09-15T12:00:00Z",
+      "snippet": "Consumer Price Index news release is scheduled for the upcoming week."
+    },
+    {
+      "queryId": "employment__upcoming",
+      "topicId": "employment",
+      "timeWindow": "upcoming",
+      "title": "NFP jobs report due Friday",
+      "url": "https://www.labor-watch.test/p2051/nfp-friday",
+      "source": "Labor Watch",
+      "publishedTime": "2026-09-18T14:00:00Z",
+      "snippet": "Markets position ahead of the nonfarm payrolls employment report due Friday."
+    },
+    {
+      "queryId": "semiconductor_ai__this_week",
+      "topicId": "semiconductor_ai",
+      "timeWindow": "this week",
+      "title": "Major semiconductor earnings scheduled this week",
+      "url": "https://www.chip-earnings.test/p2051/semi-earnings",
+      "source": "Chip Earnings",
+      "publishedTime": "2026-09-16T18:00:00Z",
+      "snippet": "A major chipmaker is scheduled to report quarterly earnings results this week amid AI demand."
+    },
+    {
+      "queryId": "oil_energy__this_week",
+      "topicId": "oil_energy",
+      "timeWindow": "this week",
+      "title": "Crude oil climbs as inventory narrative returns",
+      "url": "https://www.energy-wire.test/p2051/oil-inventory",
+      "source": "Energy Wire",
+      "publishedTime": "2026-09-17T16:00:00Z",
+      "snippet": "Oil prices rose as traders watched crude inventory and EIA supply headlines."
+    },
+    {
+      "queryId": "corporate_actions__today",
+      "topicId": "corporate_actions",
+      "timeWindow": "today",
+      "title": "Taiwan foreign investors trim TAIEX holdings",
+      "url": "https://www.tw-market.test/p2051/taiex-foreign-flow",
+      "source": "TW Market Desk",
+      "publishedTime": "2026-09-17T08:30:00Z",
+      "snippet": "Foreign investors sold Taiwan equities as TAIEX volatility rose."
+    },
+    {
+      "queryId": "geopolitics__this_week",
+      "topicId": "geopolitics",
+      "timeWindow": "this week",
+      "title": "Discovery-only rumor: mystery ETF flows into obscure microcap",
+      "url": "https://www.rumor-desk.test/p2051/discovery-only-microcap",
+      "source": "Rumor Desk",
+      "publishedTime": "2026-09-18T02:00:00Z",
+      "snippet": "Unverified discovery-only chatter about microcap ETF flows with no official confirmation."
+    },
+    {
+      "queryId": "geopolitics__this_week",
+      "topicId": "geopolitics",
+      "timeWindow": "this week",
+      "title": "Celebrity dating tips for autumn evenings",
+      "url": "https://www.lifestyle-site.test/p2051/dating-tips",
+      "source": "Lifestyle Site",
+      "publishedTime": "2026-09-18T01:00:00Z",
+      "snippet": "Obvious low-value non-financial content should be filtered locally."
+    }
+  ]
+}

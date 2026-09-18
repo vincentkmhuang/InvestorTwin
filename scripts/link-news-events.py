@@ -94,7 +94,20 @@ def news_items(raw):
 
 def copy_news(news):
     keep = {}
-    for key in ("id", "source", "title", "publishedTime", "published", "url", "summary", "content", "subject"):
+    for key in (
+        "id",
+        "source",
+        "title",
+        "publishedTime",
+        "published",
+        "url",
+        "summary",
+        "content",
+        "subject",
+        "sourceId",
+        "provenance",
+        "factConfidence",
+    ):
         if key in news:
             keep[key] = news.get(key)
     for field in FORBIDDEN_NEWS_FIELDS:

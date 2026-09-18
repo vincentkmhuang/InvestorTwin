@@ -44,11 +44,34 @@ def news_id(news):
 
 
 def pick_title(group):
+    # Official / non-discovery first (P2-048).
+    for item in group:
+        if str(item.get("provenance") or "").strip() == "discovery":
+            continue
+        source = lower(item.get("source"))
+        if "official" in source or str(item.get("sourceId") or "") not in ("", "web-discovery-daily"):
+            return item.get("title")
+    for item in group:
+        if str(item.get("provenance") or "").strip() != "discovery":
+            return item.get("title")
     for item in group:
         source = lower(item.get("source"))
         if "official" in source:
             return item.get("title")
     return group[0].get("title")
+
+
+def sort_group_official_first(group):
+    def rank(item):
+        if str(item.get("provenance") or "").strip() == "discovery":
+            return 2
+        if str(item.get("sourceId") or "").strip() == "web-discovery-daily":
+            return 2
+        source = lower(item.get("source"))
+        if "official" in source or "federal reserve" in source:
+            return 0
+        return 1
+    return sorted(group, key=rank)
 
 
 def combined_summary(group):
@@ -145,10 +168,32 @@ def build_eval_raw(group, event, fixture_raw):
 
 
 def evaluate_event(event, group, evaluate, fixture_raw):
+    group = sort_group_official_first(list(group))
     raw = build_eval_raw(group, event, fixture_raw)
     # Prefer richer what for NVIDIA / Policy scoring when event.what is a coarse state token.
     if event.get("what") in ("acquire", "review", "complete", "terminate", "partnership", "other"):
         raw["event"]["what"] = raw["summary"] or raw["title"]
+    # Carry discovery markers into evaluate when primary item is discovery.
+    for item in group:
+        if str(item.get("provenance") or "").strip() == "discovery":
+            continue
+        # Prefer official item fields for evaluate identity when present.
+        if item.get("provenance"):
+            raw["provenance"] = item.get("provenance")
+        if item.get("factConfidence"):
+            raw["factConfidence"] = item.get("factConfidence")
+        if item.get("sourceId"):
+            raw["sourceId"] = item.get("sourceId")
+        break
+    else:
+        if group:
+            item = group[0]
+            if item.get("provenance"):
+                raw["provenance"] = item.get("provenance")
+            if item.get("factConfidence"):
+                raw["factConfidence"] = item.get("factConfidence")
+            if item.get("sourceId"):
+                raw["sourceId"] = item.get("sourceId")
     result = evaluate.evaluate(raw)
     evidence_refs = collect_evidence_refs(group, event, evaluate)
     if isinstance(fixture_raw, dict) and isinstance(fixture_raw.get("evidenceSeparation"), dict):
@@ -195,6 +240,41 @@ def evaluate_event(event, group, evaluate, fixture_raw):
                     })
             evaluation_impact_status[key] = filled
 
+    discovery_only = bool(group) and all(
+        str(item.get("provenance") or "").strip() == "discovery"
+        or str(item.get("sourceId") or "").strip() == "web-discovery-daily"
+        for item in group
+    )
+    if discovery_only:
+        gate = load_module("discovery-safety-gate.py", "discovery_safety_gate")
+        evaluation_impact_status = gate.demote_discovery_evidence_status(evaluation_impact_status)
+        if isinstance(what_changed, dict):
+            def _claim_list(values):
+                out = []
+                for row in values or []:
+                    if isinstance(row, dict):
+                        text = str(row.get("claim") or "").strip()
+                    else:
+                        text = str(row or "").strip()
+                    if text:
+                        out.append(text)
+                return out
+            demoted = gate.demote_discovery_evidence_status({
+                "FACT": _claim_list(what_changed.get("FACT")),
+                "ESTIMATE": _claim_list(what_changed.get("ESTIMATE")),
+                "INFERENCE": _claim_list(what_changed.get("INFERENCE")),
+                "UNKNOWN": _claim_list(what_changed.get("UNKNOWN")),
+            })
+            what_changed = dict(what_changed)
+            for key in SEPARATION_KEYS:
+                what_changed[key] = demoted.get(key) or []
+        result["researchCandidate"] = {
+            "eligible": False,
+            "reason": "Discovery-only event（factConfidence=unverified）不得直接成立 Research Candidate。",
+            "researchQuestion": None,
+            "stance": "Watch",
+        }
+
     if event.get("what") in ("acquire", "review", "complete", "terminate", "partnership", "other"):
         if isinstance(what_changed, dict) and what_changed.get("summary"):
             event["what"] = what_changed["summary"]
@@ -219,6 +299,8 @@ def evaluate_event(event, group, evaluate, fixture_raw):
             "evidenceStatus": evaluation_impact_status,
         },
         "evidenceRefs": unique,
+        "discoveryOnly": discovery_only,
+        "evidenceConfidence": "unverified" if discovery_only else "mixed_or_official",
         "researchCandidate": {
             "eligible": result["researchCandidate"].get("eligible"),
             "reason": result["researchCandidate"].get("reason"),
@@ -234,7 +316,18 @@ def integrate(raw):
         fail("input must be an object with two or more News Objects")
     linker = load_module("link-news-events.py", "link_news_events")
     evaluate = load_module("evaluate-news-intelligence.py", "evaluate_news_intelligence")
-    linked = linker.link(raw)
+    gate = load_module("discovery-safety-gate.py", "discovery_safety_gate")
+    # Fixtures may use newsA/newsB; normalize to news[] before Discovery Safety Gate.
+    items = linker.news_items(raw)
+    gated = gate.gate_news_for_ni(items)
+    news_in = gated.get("news") or []
+    if len(news_in) < 2:
+        fail("integration requires two or more News Objects after Discovery Safety Gate")
+    link_raw = {"news": news_in}
+    for key in ("evidenceSeparation", "researchQuestion", "impact", "id", "case", "label", "expected"):
+        if key in raw:
+            link_raw[key] = raw.get(key)
+    linked = linker.link(link_raw)
     news = linked.get("news") or []
     events = linked.get("events") or []
     links = linked.get("links") or []
@@ -252,7 +345,7 @@ def integrate(raw):
         evaluation = evaluate_event(event, group, evaluate, raw)
         evaluations.append(evaluation)
         candidate = evaluation["researchCandidate"]
-        if candidate.get("eligible") is True:
+        if candidate.get("eligible") is True and not evaluation.get("discoveryOnly"):
             research_candidates.append({
                 "eventRef": event["eventId"],
                 "eligible": True,
@@ -266,6 +359,12 @@ def integrate(raw):
         "links": links,
         "evaluations": evaluations,
         "researchCandidates": research_candidates,
+        "discoverySafety": {
+            "rejected": gated.get("rejected") or [],
+            "discoveryCount": gated.get("discoveryCount"),
+            "officialCount": gated.get("officialCount"),
+            "duplicateRejected": gated.get("duplicateRejected"),
+        },
     }
     leaked = evaluate.recommendation_leak(result)
     if leaked:

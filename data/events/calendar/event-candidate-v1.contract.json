@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "1.0",
+  "contractId": "event-candidate-v1",
+  "alignedWith": [
+    "P2-049 Discovery → Key Events Discovery Foundation",
+    "P2-050 Key Events Calendar Integration"
+  ],
+  "requiredFields": {
+    "eventId": "string — stable calendar id, e.g. cal:central_bank/boj/2026-09-18",
+    "eventType": "one of EVENT_TYPES",
+    "title": "string — short human title",
+    "eventDate": "YYYY-MM-DD or UNKNOWN — never invent",
+    "eventTime": "HH:MM or empty — never invent time",
+    "timezone": "IANA tz or empty",
+    "subject": "string — institution / series / company subject",
+    "source": "string — publisher label",
+    "sourceUrl": "string — originating URL",
+    "discoveredAt": "ISO-8601 UTC",
+    "confidence": "verified | unverified | unknown",
+    "provenance": "official | discovery",
+    "status": "upcoming | date-uncertain | passed"
+  },
+  "optionalFields": {
+    "sourceUrls": "array of contributing URLs after merge",
+    "evidenceNewsIds": "array of Discovery/News Object ids",
+    "notes": "string",
+    "updatedAt": "ISO-8601 UTC"
+  },
+  "EVENT_TYPES": [
+    "central_bank",
+    "macro_release",
+    "earnings",
+    "corporate_event",
+    "geopolitics",
+    "policy",
+    "market_event",
+    "other"
+  ],
+  "notes": [
+    "Discovery media report → provenance=discovery, confidence=unverified.",
+    "Official schedule/page → provenance=official, confidence=verified.",
+    "Merge same subject+type+date; official wins confidence/provenance.",
+    "No per-institution adapters (BOJ/PBoC/ECB/Fed share one detector)."
+  ]
+}
