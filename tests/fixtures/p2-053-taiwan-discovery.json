@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-053 Taiwan Discovery fixture — controlled Taiwan query hits (metadata/snippet only)",
+  "queries": [
+    {"queryId": "taiwan_stock_market__this_week", "topicId": "taiwan_stock_market", "timeWindow": "this week", "q": "Taiwan stock market TAIEX this week"},
+    {"queryId": "taiwan_institutional_flows__today", "topicId": "taiwan_institutional_flows", "timeWindow": "today", "q": "Taiwan foreign institutional investor flows today"},
+    {"queryId": "taiwan_semiconductor__this_week", "topicId": "taiwan_semiconductor", "timeWindow": "this week", "q": "Taiwan semiconductor foundry this week"}
+  ],
+  "results": [
+    {
+      "queryId": "taiwan_stock_market__this_week",
+      "topicId": "taiwan_stock_market",
+      "timeWindow": "this week",
+      "title": "TAIEX closes higher as Taiwan stocks rebound",
+      "url": "https://www.tw-market-wire.test/p2053/taiex-rebound",
+      "source": "TW Market Wire",
+      "publishedTime": "2026-09-18T07:00:00Z",
+      "snippet": "The Taiwan stock market TAIEX rose as investors weighed semiconductor demand."
+    },
+    {
+      "queryId": "taiwan_stock_market__this_week",
+      "topicId": "taiwan_stock_market",
+      "timeWindow": "this week",
+      "title": "TAIEX closes higher as Taiwan stocks rebound",
+      "url": "https://www.other-desk.test/p2053/taiex-copy",
+      "source": "Other Desk",
+      "publishedTime": "2026-09-18T07:05:00Z",
+      "snippet": "Duplicate title fingerprint should dedup."
+    },
+    {
+      "queryId": "taiwan_stock_market__this_week",
+      "topicId": "taiwan_stock_market",
+      "timeWindow": "this week",
+      "title": "TAIEX mirror same URL",
+      "url": "https://www.tw-market-wire.test/p2053/taiex-rebound",
+      "source": "TW Market Wire",
+      "publishedTime": "2026-09-18T07:10:00Z",
+      "snippet": "Same URL duplicate must drop."
+    },
+    {
+      "queryId": "taiwan_institutional_flows__today",
+      "topicId": "taiwan_institutional_flows",
+      "timeWindow": "today",
+      "title": "外資連續賣超台股 三大法人動向受關注",
+      "url": "https://www.cnyes-style.test/p2053/foreign-flow",
+      "source": "Market Snippet Desk",
+      "publishedTime": "2026-09-18T06:00:00Z",
+      "snippet": "Foreign investors sold Taiwan equities; 三大法人 flows watched. Snippet only — no full text."
+    },
+    {
+      "queryId": "taiwan_semiconductor__this_week",
+      "topicId": "taiwan_semiconductor",
+      "timeWindow": "this week",
+      "title": "台積電 foundry demand stays firm in Taiwan semiconductor chain",
+      "url": "https://www.semi-desk.test/p2053/tsmc-foundry",
+      "source": "Semi Desk",
+      "publishedTime": "2026-09-17T12:00:00Z",
+      "snippet": "Taiwan semiconductor foundry commentary on advanced nodes."
+    },
+    {
+      "queryId": "taiwan_ai_supply_chain__this_week",
+      "topicId": "taiwan_ai_supply_chain",
+      "timeWindow": "this week",
+      "title": "Taiwan AI supply chain servers see strong orders",
+      "url": "https://www.ai-chain.test/p2053/ai-servers",
+      "source": "AI Chain Desk",
+      "publishedTime": "2026-09-17T15:00:00Z",
+      "snippet": "ODM AI server supply chain in Taiwan remains busy."
+    },
+    {
+      "queryId": "geopolitics__this_week",
+      "topicId": "geopolitics",
+      "timeWindow": "this week",
+      "title": "Celebrity dating tips for autumn evenings",
+      "url": "https://www.lifestyle-site.test/p2053/dating",
+      "source": "Lifestyle",
+      "publishedTime": "2026-09-18T01:00:00Z",
+      "snippet": "Low-value non-financial content."
+    }
+  ]
+}

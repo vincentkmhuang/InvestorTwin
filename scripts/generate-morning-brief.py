@@ -89,7 +89,56 @@ KEY_EVENT_PROVENANCE_RANK = {"official": 0, "discovery": 1}
 TAIWAN_MARKERS = (
     "taiwan", "taiex", "twse", "tpex", "mops",
     "台股", "台灣", "臺灣", "台北", "臺北",
+    "台積電", "三大法人", "外資",
 )
+
+# Strong market-substance signals — not a casual "Taiwan" mention in global copy.
+TAIWAN_MARKET_SUBSTANCE = (
+    "taiex", "twse", "tpex", "mops",
+    "台股", "台積電", "三大法人", "外資",
+    "twse.com.tw", "tpex.org.tw", "fsc.gov.tw",
+    "openapi.twse.com.tw", "證交所", "金管會",
+    "taiwan / institutional", "institutional flow",
+)
+
+
+def taiwan_identity_blob(packet, extra_rows=None):
+    """Subject / title / source / url / eventId for Taiwan region recognition."""
+    parts = [
+        str(packet.get("eventId") or ""),
+        str(packet.get("subject") or ""),
+        str(packet.get("eventType") or ""),
+        str(packet.get("what") or ""),
+        str(packet.get("title") or ""),
+        str(packet.get("newsTitle") or ""),
+        str(packet.get("newsSummary") or ""),
+        str(packet.get("source") or ""),
+        str(packet.get("url") or ""),
+    ]
+    for row in extra_rows or []:
+        if not isinstance(row, dict):
+            continue
+        parts.extend([
+            str(row.get("source") or ""),
+            str(row.get("subject") or ""),
+            str(row.get("title") or ""),
+            str(row.get("url") or ""),
+            str(row.get("summary") or ""),
+        ])
+    return " ".join(parts).lower()
+
+
+def has_taiwan_marker(blob):
+    text = str(blob or "").lower()
+    for marker in TAIWAN_MARKERS:
+        if marker.lower() in text:
+            return True
+    return False
+
+
+def has_taiwan_market_substance(blob):
+    text = str(blob or "").lower()
+    return any(token in text for token in TAIWAN_MARKET_SUBSTANCE)
 
 
 def relevance_ok(value):
@@ -108,14 +157,17 @@ def relevance_ok(value):
 
 
 def market_event_eligible(packet):
-    """Market news layer (Executive / Global / Taiwan): importance only — not personal relevance."""
+    """Market news layer (Executive / Global / Taiwan): importance gate + narrow exceptions."""
     try:
         importance = int(packet.get("importance"))
     except (TypeError, ValueError):
         return False
     if importance >= MIN_EVENT_IMPORTANCE:
         return True
-    return is_significant_macro_rates_event(packet)
+    if is_significant_macro_rates_event(packet):
+        return True
+    # P2-053: Other/misclassified Taiwan market events with real substance may elevate.
+    return is_significant_taiwan_market_event(packet)
 
 
 def section_event_eligible(packet):
@@ -154,6 +206,27 @@ def is_significant_macro_rates_event(packet):
         "federal reserve press",
     )
     return any(marker in identity for marker in markers)
+
+
+def is_significant_taiwan_market_event(packet):
+    """
+    P2-053: allow real Taiwan market events past Other/importance=1 misclassification.
+    Requires Taiwan marker + market substance. Casual 'Taiwan' in global copy is not enough.
+    Bare importance=1 without substance still fails market_event_eligible.
+    """
+    blob = taiwan_identity_blob(packet)
+    if not has_taiwan_marker(blob):
+        return False
+    if not has_taiwan_market_substance(blob):
+        return False
+    if packet.get("discoveryOnly") is True:
+        return False
+    event_type = str(packet.get("eventType") or "").strip()
+    if event_type in ("Other", "Industry", "") or event_type.startswith("Taiwan") or event_type.startswith("Company") or event_type.startswith("AI") or event_type.startswith("Semiconductor"):
+        return True
+    if "institutional" in event_type.lower() or "台股" in event_type:
+        return True
+    return has_taiwan_market_substance(blob)
 
 
 def executive_event_eligible(packet):
@@ -584,21 +657,18 @@ def _claim_texts(rows):
 
 
 def _event_region(event, news_rows, source):
-    blob = " ".join([
-        str(event.get("subject") or ""),
-        str(event.get("eventType") or ""),
-        str(event.get("what") or ""),
-        str(source or ""),
-    ]).lower()
-    for row in news_rows or []:
-        if not isinstance(row, dict):
-            continue
-        blob += " " + str(row.get("source") or "").lower()
-        blob += " " + str(row.get("subject") or "").lower()
-        blob += " " + str(row.get("title") or "").lower()
-    for marker in TAIWAN_MARKERS:
-        if marker.lower() in blob or marker in blob:
-            return "taiwan"
+    """P2-053: Taiwan region from subject/title/source/url markers — not eventType alone."""
+    packet = {
+        "eventId": event.get("eventId") if isinstance(event, dict) else "",
+        "subject": event.get("subject") if isinstance(event, dict) else "",
+        "eventType": event.get("eventType") if isinstance(event, dict) else "",
+        "what": event.get("what") if isinstance(event, dict) else "",
+        "source": source,
+        "url": "",
+    }
+    blob = taiwan_identity_blob(packet, extra_rows=news_rows)
+    if has_taiwan_marker(blob):
+        return "taiwan"
     return "global"
 
 

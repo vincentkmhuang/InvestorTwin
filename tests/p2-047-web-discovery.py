@@ -169,7 +169,8 @@ try:
     # Unit helpers
     record(
         "T16-query-groups",
-        len(discovery.build_queries()) == 40
+        len(discovery.build_queries()) == len(discovery.TOPIC_GROUPS) * len(discovery.TIME_WINDOWS)
+        and len(discovery.TOPIC_GROUPS) >= 10
         and all(t[0] for t in discovery.TOPIC_GROUPS)
         and set(discovery.TIME_WINDOWS) == {"today", "this week", "upcoming", "scheduled"},
         str(len(discovery.build_queries())),

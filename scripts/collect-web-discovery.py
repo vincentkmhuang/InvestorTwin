@@ -45,6 +45,14 @@ TOPIC_GROUPS = (
     ("geopolitics", "geopolitics trade sanctions tariffs"),
     ("corporate_actions", "merger acquisition guidance corporate action"),
     ("earnings", "earnings results quarterly report revenue"),
+    # P2-053 — minimal Taiwan Discovery query groups (same pipeline; no new adapter).
+    ("taiwan_stock_market", "Taiwan stock market TAIEX"),
+    ("taiwan_institutional_flows", "Taiwan foreign institutional investor flows"),
+    ("taiwan_semiconductor", "Taiwan semiconductor foundry"),
+    ("taiwan_ai_supply_chain", "Taiwan AI supply chain servers"),
+    ("taiwan_exports_economy", "Taiwan exports economy GDP"),
+    ("taiwan_earnings", "Taiwan listed company earnings guidance"),
+    ("taiwan_regulation_policy", "Taiwan financial regulation policy FSC TWSE"),
 )
 
 TIME_WINDOWS = ("today", "this week", "upcoming", "scheduled")
@@ -60,6 +68,13 @@ TOPIC_WEIGHT = {
     "geopolitics": 7,
     "corporate_actions": 6,
     "earnings": 6,
+    "taiwan_stock_market": 9,
+    "taiwan_institutional_flows": 9,
+    "taiwan_semiconductor": 8,
+    "taiwan_ai_supply_chain": 8,
+    "taiwan_exports_economy": 7,
+    "taiwan_earnings": 7,
+    "taiwan_regulation_policy": 7,
     "other": 2,
 }
 
@@ -79,6 +94,27 @@ TOPIC_KEYWORDS = {
     "geopolitics": ("sanction", "tariff", "geopolit", "trade war", "embargo", "制裁", "關稅"),
     "corporate_actions": ("merger", "acquisition", "m&a", "guidance", "takeover", "收購", "合併"),
     "earnings": ("earnings", "results", "revenue", "eps", "quarterly", "財報", "營收"),
+    "taiwan_stock_market": (
+        "taiwan", "taiex", "twse", "tpex", "台股", "台灣", "臺灣", "加權",
+    ),
+    "taiwan_institutional_flows": (
+        "外資", "三大法人", "投信", "自營", "foreign investor", "institutional", "taiwan",
+    ),
+    "taiwan_semiconductor": (
+        "taiwan", "foundry", "台積電", "tsmc", "半導體", "晶圓", "semiconductor",
+    ),
+    "taiwan_ai_supply_chain": (
+        "taiwan", "ai server", "odm", "供應鏈", "先進封裝", "cowoos", "hbm",
+    ),
+    "taiwan_exports_economy": (
+        "taiwan", "export", "出口", "gdp", "economy", "景氣", "外銷",
+    ),
+    "taiwan_earnings": (
+        "taiwan", "earnings", "guidance", "法說", "財報", "營收", "listed",
+    ),
+    "taiwan_regulation_policy": (
+        "taiwan", "fsc", "金管會", "twse", "證交所", "regulation", "policy", "mops",
+    ),
 }
 
 LOW_VALUE_MARKERS = (
