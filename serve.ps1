@@ -1,4 +1,4 @@
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+﻿$root = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $root 'scripts\generate-knowledge-index.ps1')
 Update-KnowledgeIndex -RootPath $root | Out-Null
 Write-Output 'Knowledge index generated.'
@@ -1287,8 +1287,68 @@ function New-InvestmentCheckItem($question, $triggerEventRef, $triggerTitle, $re
     updatedAt = $now
     evidenceClass = 'UNKNOWN'
     note = 'Entry only. User question is not FACT and not a valuation conclusion.'
+    researchRef = $null
+    latestAssessment = $null
+    assessmentHistory = @()
   }
   return $row
+}
+
+function Test-ResearchCardExists($rootPath, $researchId) {
+  $id = ([string]$researchId).Trim()
+  if (-not $id) { return $false }
+  if ($id -match '[\\/]' -or $id.Contains('..')) { return $false }
+  $cardPath = Join-Path $rootPath ('research\' + $id + '\card.json')
+  return (Test-Path -LiteralPath $cardPath -PathType Leaf)
+}
+
+function Normalize-InvestmentCheckAssessmentStatus($raw) {
+  $s = ([string]$raw).Trim().ToUpperInvariant()
+  $allowed = @('SUPPORTED', 'CHALLENGED', 'CHANGED', 'UNKNOWN')
+  if ($allowed -contains $s) { return $s }
+  return $null
+}
+
+function ConvertTo-InvestmentCheckEvidenceRefs($raw) {
+  $out = @()
+  foreach ($row in @(Get-AsArray $raw)) {
+    if ($null -eq $row) { continue }
+    if ($row -is [string]) {
+      $text = ([string]$row).Trim()
+      if ($text) {
+        $out += [PSCustomObject]@{
+          class = 'UNKNOWN'
+          newsRef = $text
+          claim = $null
+          source = $null
+        }
+      }
+      continue
+    }
+    $cls = if (Test-HasJsonProperty $row 'class') { ([string]$row.class).Trim().ToUpperInvariant() } else { 'UNKNOWN' }
+    if (-not $cls) { $cls = 'UNKNOWN' }
+    if (@('FACT', 'ESTIMATE', 'INFERENCE', 'UNKNOWN') -notcontains $cls) { $cls = 'UNKNOWN' }
+    $newsRef = if (Test-HasJsonProperty $row 'newsRef') { ([string]$row.newsRef).Trim() } else { '' }
+    $claim = if (Test-HasJsonProperty $row 'claim') { ([string]$row.claim).Trim() } else { '' }
+    $source = if (Test-HasJsonProperty $row 'source') { ([string]$row.source).Trim() } else { '' }
+    if (-not $newsRef -and -not $claim) { continue }
+    $out += [PSCustomObject]@{
+      class = $cls
+      newsRef = if ($newsRef) { $newsRef } else { $null }
+      claim = if ($claim) { $claim } else { $null }
+      source = if ($source) { $source } else { $null }
+    }
+  }
+  return $out
+}
+
+function Find-InvestmentCheckById($store, $id) {
+  $want = ([string]$id).Trim()
+  if (-not $want) { return $null }
+  foreach ($row in @(Get-AsArray $store.items)) {
+    if ([string]$row.id -eq $want) { return $row }
+  }
+  return $null
 }
 
 function Invoke-InvestmentCheckAction($rootPath, $body) {
@@ -1324,6 +1384,212 @@ function Invoke-InvestmentCheckAction($rootPath, $body) {
       reused = $false
       item = $item
       items = @(Get-AsArray $store.items)
+    }
+  }
+
+  if ($action -eq 'linkresearch' -or $action -eq 'link_research') {
+    $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+    $researchRef = if ($body -and $body.researchRef) { ([string]$body.researchRef).Trim() } else { '' }
+    if (-not $id -or -not $researchRef) {
+      return @{ ok = $false; statusCode = 400; error = 'invalid_payload'; message = 'id and researchRef are required' }
+    }
+    if (-not (Test-ResearchCardExists $rootPath $researchRef)) {
+      return @{
+        ok = $false
+        statusCode = 404
+        error = 'missing_research'
+        message = 'Research Card not found; linkage rejected (no auto-create).'
+      }
+    }
+    $found = $false
+    $updated = $null
+    $next = @()
+    $now = Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'
+    foreach ($row in @(Get-AsArray $store.items)) {
+      if ([string]$row.id -eq $id) {
+        $found = $true
+        $row | Add-Member -NotePropertyName researchRef -NotePropertyValue $researchRef -Force
+        $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue $now -Force
+        if (-not (Test-HasJsonProperty $row 'assessmentHistory')) {
+          $row | Add-Member -NotePropertyName assessmentHistory -NotePropertyValue @() -Force
+        }
+        $updated = $row
+      }
+      $next += $row
+    }
+    if (-not $found) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_check'; message = 'Investment Check item not found' }
+    }
+    $store.items = $next
+    Write-InvestmentCheck $rootPath $store
+    return @{
+      ok = $true
+      statusCode = 200
+      item = $updated
+      items = @(Get-AsArray $store.items)
+    }
+  }
+
+  if ($action -eq 'handofftoqueue' -or $action -eq 'handoff_to_queue') {
+    $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+    if (-not $id) {
+      return @{ ok = $false; statusCode = 400; error = 'invalid_payload'; message = 'id is required' }
+    }
+    $check = Find-InvestmentCheckById $store $id
+    if (-not $check) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_check'; message = 'Investment Check item not found' }
+    }
+    $researchRef = if (Test-HasJsonProperty $check 'researchRef') { ([string]$check.researchRef).Trim() } else { '' }
+    if (-not $researchRef) {
+      return @{
+        ok = $false
+        statusCode = 400
+        error = 'missing_research_ref'
+        message = 'researchRef required before queue handoff; link an existing Research Card first.'
+      }
+    }
+    if (-not (Test-ResearchCardExists $rootPath $researchRef)) {
+      return @{
+        ok = $false
+        statusCode = 404
+        error = 'missing_research'
+        message = 'Research Card not found; handoff rejected.'
+      }
+    }
+    # Card-centric queue only — never enqueue Investment Check id.
+    $queueResult = Ensure-QueueItem $rootPath $researchRef 'Investment Check'
+    $found = $false
+    $updated = $null
+    $next = @()
+    $now = Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'
+    foreach ($row in @(Get-AsArray $store.items)) {
+      if ([string]$row.id -eq $id) {
+        $found = $true
+        if ([string]$row.status -ne 'Closed') {
+          $row.status = 'EscalatedToQueue'
+        }
+        $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue $now -Force
+        $updated = $row
+      }
+      $next += $row
+    }
+    if (-not $found) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_check'; message = 'Investment Check item not found' }
+    }
+    $store.items = $next
+    Write-InvestmentCheck $rootPath $store
+    return @{
+      ok = $true
+      statusCode = 200
+      item = $updated
+      items = @(Get-AsArray $store.items)
+      queueAdded = [bool]$queueResult.added
+      queueItems = @(Get-AsArray $queueResult.items)
+    }
+  }
+
+  if ($action -eq 'addassessment' -or $action -eq 'add_assessment') {
+    $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+    $assessmentIn = $null
+    if ($body -and (Test-HasJsonProperty $body 'assessment')) { $assessmentIn = $body.assessment }
+    if (-not $id -or $null -eq $assessmentIn) {
+      return @{ ok = $false; statusCode = 400; error = 'invalid_payload'; message = 'id and assessment are required' }
+    }
+    $status = Normalize-InvestmentCheckAssessmentStatus $(
+      if (Test-HasJsonProperty $assessmentIn 'status') { $assessmentIn.status } else { '' }
+    )
+    if (-not $status) {
+      return @{
+        ok = $false
+        statusCode = 400
+        error = 'invalid_assessment_status'
+        message = 'assessment.status must be SUPPORTED|CHALLENGED|CHANGED|UNKNOWN'
+      }
+    }
+    $researchRef = if (Test-HasJsonProperty $assessmentIn 'researchRef') { ([string]$assessmentIn.researchRef).Trim() } else { '' }
+    $check = Find-InvestmentCheckById $store $id
+    if (-not $check) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_check'; message = 'Investment Check item not found' }
+    }
+    if (-not $researchRef -and (Test-HasJsonProperty $check 'researchRef')) {
+      $researchRef = ([string]$check.researchRef).Trim()
+    }
+    if (-not $researchRef) {
+      return @{
+        ok = $false
+        statusCode = 400
+        error = 'missing_research_ref'
+        message = 'assessment.researchRef required'
+      }
+    }
+    if (-not (Test-ResearchCardExists $rootPath $researchRef)) {
+      return @{
+        ok = $false
+        statusCode = 404
+        error = 'missing_research'
+        message = 'Research Card not found; assessment rejected.'
+      }
+    }
+    $note = if (Test-HasJsonProperty $assessmentIn 'note') { ([string]$assessmentIn.note).Trim() } else { '' }
+    # Reject trade-instruction notes (safety; not a scoring system).
+    # CJK tokens require UTF-8 BOM so Windows PowerShell 5.x parses them correctly.
+    $noteLower = $note.ToLowerInvariant()
+    foreach ($bad in @('buy', 'sell', 'add position', 'exit', '加碼', '減碼', '應該買', '應該賣')) {
+      if ($noteLower.Contains($bad.ToLowerInvariant())) {
+        return @{
+          ok = $false
+          statusCode = 400
+          error = 'trade_instruction_forbidden'
+          message = 'Assessment must not contain BUY/SELL/ADD/EXIT instructions.'
+        }
+      }
+    }
+    $asOf = if (Test-HasJsonProperty $assessmentIn 'asOf') { ([string]$assessmentIn.asOf).Trim() } else { '' }
+    if (-not $asOf) { $asOf = Get-Date -Format 'yyyy-MM-dd' }
+    $evidenceRefs = ConvertTo-InvestmentCheckEvidenceRefs $(
+      if (Test-HasJsonProperty $assessmentIn 'evidenceRefs') { $assessmentIn.evidenceRefs } else { @() }
+    )
+    $createdAt = Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'
+    $assessment = [PSCustomObject]@{
+      status = $status
+      researchRef = $researchRef
+      evidenceRefs = @($evidenceRefs)
+      note = $note
+      asOf = $asOf
+      createdAt = $createdAt
+    }
+    $found = $false
+    $updated = $null
+    $next = @()
+    foreach ($row in @(Get-AsArray $store.items)) {
+      if ([string]$row.id -eq $id) {
+        $found = $true
+        $history = @()
+        if (Test-HasJsonProperty $row 'assessmentHistory') {
+          $history = @(Get-AsArray $row.assessmentHistory)
+        }
+        $history += $assessment
+        $row | Add-Member -NotePropertyName assessmentHistory -NotePropertyValue $history -Force
+        $row | Add-Member -NotePropertyName latestAssessment -NotePropertyValue $assessment -Force
+        if (-not (Test-HasJsonProperty $row 'researchRef') -or -not ([string]$row.researchRef).Trim()) {
+          $row | Add-Member -NotePropertyName researchRef -NotePropertyValue $researchRef -Force
+        }
+        $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue $createdAt -Force
+        $updated = $row
+      }
+      $next += $row
+    }
+    if (-not $found) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_check'; message = 'Investment Check item not found' }
+    }
+    $store.items = $next
+    Write-InvestmentCheck $rootPath $store
+    return @{
+      ok = $true
+      statusCode = 200
+      item = $updated
+      items = @(Get-AsArray $store.items)
+      assessment = $assessment
     }
   }
 
@@ -2254,6 +2520,9 @@ while ($listener.IsListening) {
         if ($result.item) { $payload.item = $result.item }
         if ($null -ne $result.reused) { $payload.reused = [bool]$result.reused }
         if ($result.message) { $payload.message = [string]$result.message }
+        if ($null -ne $result.queueAdded) { $payload.queueAdded = [bool]$result.queueAdded }
+        if ($null -ne $result.queueItems) { $payload.queueItems = $result.queueItems }
+        if ($result.assessment) { $payload.assessment = $result.assessment }
         Send-Json $response ([PSCustomObject]$payload)
       }
     }

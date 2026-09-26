@@ -9,6 +9,13 @@ const InvestmentCheck = {
     { id: 'Closed', label: 'Closed｜已結束' }
   ],
 
+  ASSESSMENT_STATUSES: [
+    { id: 'SUPPORTED', label: 'SUPPORTED｜支持' },
+    { id: 'CHALLENGED', label: 'CHALLENGED｜挑戰' },
+    { id: 'CHANGED', label: 'CHANGED｜理解改變' },
+    { id: 'UNKNOWN', label: 'UNKNOWN｜尚無法判斷' }
+  ],
+
   OPEN_STATUSES: ['Pending', 'Open'],
 
   // Non-Closed counts as active for duplicate guard (includes EscalatedToQueue).
@@ -76,7 +83,7 @@ const InvestmentCheck = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, message: data.message || data.error || 'Investment Check action failed' };
+      return { ok: false, message: data.message || data.error || 'Investment Check action failed', data };
     }
     this.items = Array.isArray(data.items) ? data.items : this.items;
     return { ok: true, data, reused: !!data.reused };
@@ -85,6 +92,15 @@ const InvestmentCheck = {
   openItems(list) {
     const rows = Array.isArray(list) ? list : this.items;
     return rows.filter(item => this.OPEN_STATUSES.includes(item?.status || 'Pending'));
+  },
+
+  visibleItems(list) {
+    // Show open + escalated so handoff does not make the Check "disappear" from Today.
+    const rows = Array.isArray(list) ? list : this.items;
+    return rows.filter(item => {
+      const status = item?.status || 'Pending';
+      return this.OPEN_STATUSES.includes(status) || status === 'EscalatedToQueue';
+    });
   },
 
   async createFromAttention(candidate) {
@@ -154,20 +170,7 @@ const InvestmentCheck = {
     }
   },
 
-  async render(container) {
-    if (!container) return;
-    await this.load();
-    const open = this.openItems();
-    let listHtml = '';
-    if (!open.length) {
-      listHtml = '<p class="investment-check-empty muted">目前沒有進行中的 Investment Check。從「今日值得注意的投資變化」點 🔎 幫我檢查 即可建立入口（不做自動估值）。</p>';
-    } else {
-      listHtml = open.map(item => this.cardHtml(item)).join('');
-    }
-    container.innerHTML = `
-      <p class="muted investment-check-hint">Investment Check 回答「這個變化會不會影響我的投資？」——目前只建立入口與待檢查問題，不產生估值結論或買賣建議。</p>
-      <div class="investment-check-list">${listHtml}</div>`;
-
+  bindActions(container) {
     container.querySelectorAll('[data-check-status]').forEach(select => {
       select.onchange = async () => {
         const id = select.getAttribute('data-check-id');
@@ -192,14 +195,130 @@ const InvestmentCheck = {
       };
     });
 
+    container.querySelectorAll('[data-check-link]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-check-id');
+        const current = this.items.find(row => row.id === id);
+        const input = window.prompt(
+          'Link 既有 Research Card id（必須已存在；不會自動建立新 Card）：',
+          String(current?.researchRef || '')
+        );
+        if (input === null) return;
+        const researchRef = String(input).trim();
+        if (!researchRef) {
+          window.alert('請輸入既有 Research Card id。');
+          return;
+        }
+        const result = await this.post({ action: 'linkResearch', id, researchRef });
+        if (!result.ok) {
+          window.alert(result.message || 'Link 失敗（Card 必須已存在）');
+          return;
+        }
+        await this.render(container);
+      };
+    });
+
     container.querySelectorAll('[data-check-to-queue]').forEach(button => {
       button.onclick = async () => {
         const id = button.getAttribute('data-check-id');
-        await this.post({ action: 'updateStatus', id, status: 'EscalatedToQueue' });
+        const current = this.items.find(row => row.id === id);
+        if (!String(current?.researchRef || '').trim()) {
+          window.alert('請先 Link 既有 Research Card，再正式進入 Research Queue。');
+          return;
+        }
+        const result = await this.post({ action: 'handoffToQueue', id });
+        if (!result.ok) {
+          window.alert(result.message || 'Handoff 失敗');
+          return;
+        }
+        // Prefer server write; optionally sync client queue cache without rewriting WorkflowEngine.
+        if (typeof WorkflowEngine !== 'undefined' && WorkflowEngine.ensureInQueue) {
+          await WorkflowEngine.ensureInQueue(String(current.researchRef).trim(), 'Investment Check');
+        }
         if (typeof showPage === 'function') showPage('queue');
         await this.render(container);
       };
     });
+
+    container.querySelectorAll('[data-check-assess]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-check-id');
+        const current = this.items.find(row => row.id === id);
+        const researchRef = String(current?.researchRef || '').trim();
+        if (!researchRef) {
+          window.alert('請先 Link 既有 Research Card，再寫入 Assessment。');
+          return;
+        }
+        const statusInput = window.prompt(
+          'Assessment status（不是買賣建議）：\nSUPPORTED | CHALLENGED | CHANGED | UNKNOWN',
+          'UNKNOWN'
+        );
+        if (statusInput === null) return;
+        const status = String(statusInput).trim().toUpperCase();
+        if (!['SUPPORTED', 'CHALLENGED', 'CHANGED', 'UNKNOWN'].includes(status)) {
+          window.alert('status 必須是 SUPPORTED / CHALLENGED / CHANGED / UNKNOWN');
+          return;
+        }
+        const note = window.prompt(
+          'Assessment note（禁止 BUY/SELL/ADD/EXIT；這不是交易指令）：',
+          ''
+        );
+        if (note === null) return;
+        const evidenceRaw = window.prompt(
+          'evidenceRefs（可選）：貼一筆 newsRef 或 claim 文字，可留空',
+          ''
+        );
+        if (evidenceRaw === null) return;
+        const evidenceRefs = String(evidenceRaw).trim()
+          ? [{ class: 'UNKNOWN', newsRef: String(evidenceRaw).trim(), claim: null }]
+          : [];
+        const asOf = new Date().toISOString().slice(0, 10);
+        const result = await this.post({
+          action: 'addAssessment',
+          id,
+          assessment: {
+            status,
+            researchRef,
+            evidenceRefs,
+            note: String(note).trim(),
+            asOf
+          }
+        });
+        if (!result.ok) {
+          window.alert(result.message || 'Assessment 寫入失敗');
+          return;
+        }
+        await this.render(container);
+      };
+    });
+  },
+
+  async render(container) {
+    if (!container) return;
+    await this.load();
+    const visible = this.visibleItems();
+    let listHtml = '';
+    if (!visible.length) {
+      listHtml = '<p class="investment-check-empty muted">目前沒有進行中的 Investment Check。從「今日值得注意的投資變化」點 🔎 幫我檢查 即可建立入口（不做自動估值）。</p>';
+    } else {
+      listHtml = visible.map(item => this.cardHtml(item)).join('');
+    }
+    container.innerHTML = `
+      <p class="muted investment-check-hint">Investment Check 回答「這個變化會不會影響我的投資？」——只建立入口、可 link 既有 Research Card、正式 handoff Queue，並可回寫 Assessment（SUPPORTED／CHALLENGED／CHANGED／UNKNOWN）。不產生估值結論或買賣建議。</p>
+      <div class="investment-check-list">${listHtml}</div>`;
+    this.bindActions(container);
+  },
+
+  assessmentSummary(item) {
+    const latest = item?.latestAssessment;
+    const history = Array.isArray(item?.assessmentHistory) ? item.assessmentHistory : [];
+    if (!latest && !history.length) {
+      return '<p class="muted"><b>Assessment：</b>尚無（研究回寫後可新增；非買賣建議）</p>';
+    }
+    const status = this.escapeHtml(latest?.status || history[history.length - 1]?.status || '--');
+    const note = this.escapeHtml(latest?.note || '');
+    const count = history.length || (latest ? 1 : 0);
+    return `<p class="muted"><b>Assessment：</b>${status}｜history ${count} 筆${note ? '｜' + note : ''}（非 BUY/SELL）</p>`;
   },
 
   cardHtml(item) {
@@ -210,17 +329,24 @@ const InvestmentCheck = {
     const company = item.relatedCompany
       ? this.escapeHtml(item.relatedCompany)
       : '<span class="muted">未指定（系統不猜測）</span>';
+    const researchRef = item.researchRef
+      ? this.escapeHtml(item.researchRef)
+      : '<span class="muted">未 link（必須選既有 Card）</span>';
     return `<article class="investment-check-card" data-check-id="${this.escapeHtml(item.id)}">
       <p class="investment-check-question"><b>待檢查問題：</b>${this.escapeHtml(item.question || '--')}</p>
       <p class="muted"><b>觸發事件：</b>${this.escapeHtml(item.triggerTitle || item.triggerEventRef || '--')}</p>
       <p class="muted"><b>相關公司／持股：</b>${company}</p>
+      <p class="muted"><b>Research Card：</b>${researchRef}</p>
       <p class="muted"><b>Evidence class：</b><span class="evidence-class-unknown">UNKNOWN</span>（使用者問題，尚未驗證／非結論）</p>
+      ${this.assessmentSummary(item)}
       <p class="muted"><b>建立時間：</b>${this.escapeHtml(item.createdAt || '--')}</p>
       <div class="investment-check-actions">
         <label>Status
           <select data-check-status="1" data-check-id="${this.escapeHtml(item.id)}">${options}</select>
         </label>
-        <button type="button" data-check-to-queue="1" data-check-id="${this.escapeHtml(item.id)}">若值得正式研究 → Research Queue</button>
+        <button type="button" data-check-link="1" data-check-id="${this.escapeHtml(item.id)}">Link 既有 Research Card</button>
+        <button type="button" data-check-to-queue="1" data-check-id="${this.escapeHtml(item.id)}">正式進 Research Queue</button>
+        <button type="button" data-check-assess="1" data-check-id="${this.escapeHtml(item.id)}">寫入 Assessment</button>
         <button type="button" data-check-close="1" data-check-id="${this.escapeHtml(item.id)}">結束</button>
       </div>
     </article>`;
