@@ -105,8 +105,45 @@ TRUE_RECOMMENDATION_PATTERNS = (
     re.compile(r"(升至|降至|升等|降等).{0,6}(買進|賣出)"),
     re.compile(r"應該買"),
     re.compile(r"應該賣"),
+    # P2-074: keep advice/spam buy-sell; bare buy/sell handled with context below.
+    re.compile(r"no-brainer\s+buy", re.I),
+    re.compile(r"buy\s+on\s+repeat", re.I),
+    re.compile(r"\bshould\s+buy\b", re.I),
+    re.compile(r"\bmust\s+buy\b", re.I),
+    re.compile(r"\bbuy\s+the\s+dip\b", re.I),
+    re.compile(r"\bbuy\s+this\s+stock\b", re.I),
+    re.compile(r"\bsell\s+this\s+stock\b", re.I),
+    re.compile(r"\bsell\s+into\s+strength\b", re.I),
     re.compile(r"\bbuy\b", re.I),
     re.compile(r"\bsell\b", re.I),
+)
+
+# P2-074: factual institutional-flow / market-mechanism buy/sell is not investment advice.
+_FLOW_FACT_BUY_SELL_RE = re.compile(
+    r"(foreign\s+investors?\s+(?:net\s+)?(?:buy|sell|buying|selling|bought|sold)|"
+    r"(?:net\s+)?(?:buyers|sellers)\s+of\b|"
+    r"\bnet\s+(?:buy|sell|buying|selling|bought|sold)\b|"
+    r"\bshort[\s-]+sell(?:s|ing)?\b|"
+    r"\bsell[\s-]?off(?:s)?\b|"
+    r"\bbuy[\s-]?back(?:s)?\b|"
+    r"\bstock\s+repurchase\b|"
+    r"外資.{0,8}(買超|賣超|買進|賣出)|"
+    r"(買超|賣超).{0,8}外資|"
+    r"買回庫藏股|禁空令)",
+    re.I,
+)
+# Administrative / non-monetary Fed press releases that must not be promoted as Macro / Rates.
+FED_ADMIN_NOISE_MARKERS = (
+    "college fed challenge",
+    "former employee",
+    "enforcement action",
+    "prohibition order",
+    "cease and desist",
+    "civil money penalty",
+    "community advisory council",
+    "approval of application",
+    "board announces approval of",
+    "bank holding company application",
 )
 QUOTE_INSTRUMENTS = (
     "us10y",
@@ -237,6 +274,10 @@ def coarse_event_type(raw_type, text):
     ):
         return "Corporate Action"
 
+    # Administrative / non-monetary Fed notices must stay Other (never Macro / Rates).
+    if any(k in hay for k in FED_ADMIN_NOISE_MARKERS):
+        return "Other"
+
     # Explicit typed fixtures (Industry, Policy, …) win over content heuristics.
     if raw in EVENT_TYPES and raw != "Other":
         return raw
@@ -273,10 +314,40 @@ def coarse_event_type(raw_type, text):
         return "AI / Server"
     if any(k in hay for k in ("三大法人", "外資買賣超", "institutional flow", "外資連買", "外資連賣")):
         return "Taiwan / Institutional Flow"
+    # P2-075/P2-076: English Discovery + Chinese second-source institutional-flow headlines.
+    if (
+        any(
+            k in hay
+            for k in (
+                "foreign investor", "foreign investors", "foreign buying", "foreign selling",
+                "net sellers", "net buyers", "net sell", "net buy",
+                "外資買超", "外資賣超", "外資連買", "外資連賣",
+            )
+        )
+        or ("外資" in hay and "賣超" in hay)
+        or ("外資" in hay and "買超" in hay)
+    ) and any(
+        k in hay
+        for k in ("taiwan", "taiex", "台股", "台灣", "twse", "tpex", "仁寶", "compal", "三大法人")
+    ):
+        return "Taiwan / Institutional Flow"
+    # Bare 外資+賣超 on TW names alone (Chinese wire copy often omits 台股 token).
+    if "外資" in hay and "賣超" in hay and any(k in hay for k in ("億", "連", "週", "周", "張")):
+        return "Taiwan / Institutional Flow"
+    if any(k in hay for k in ("taiex", "台股", "加權指數", "加權")) and any(
+        k in hay for k in ("closes", "closed", "ends", "surge", "soar", "plunge", "points", "收盤", "上漲", "下跌", "漲", "跌")
+    ):
+        return "Price-move"
+    if any(k in hay for k in ("export orders", "export growth", "出口訂單", "出口成長", "trade surplus")) and any(
+        k in hay for k in ("taiwan", "台灣", "台股")
+    ):
+        return "Industry"
     if any(k in hay for k in ("通膨", "inflation", "cpi", "pce")):
         return "Macro / Inflation"
     if any(k in hay for k in ("wti", "brent", "油價", "crude oil")):
         return "Macro / Oil"
+    if any(k in hay for k in FED_ADMIN_NOISE_MARKERS):
+        return "Other"
     if any(k in hay for k in ("升息", "降息", "殖利率", "公債", "us10y", "fomc", "fed ", "rate hike", "rate cut")):
         return "Macro / Rates"
     if any(k in hay for k in ("地緣", "geopolit", "台海", "制裁戰爭")):
@@ -340,6 +411,8 @@ def is_market_quote(news, event):
 
 def assess_importance(news, event):
     text = lower(blob([news.get("title"), news.get("summary"), event.get("what"), event.get("eventType")]))
+    if any(k in text for k in FED_ADMIN_NOISE_MARKERS):
+        return 1
     event_type = str(event.get("eventType") or "")
     if event_type == "Price-move" or is_market_quote(news, event):
         return 3
@@ -703,6 +776,7 @@ def recommendation_leak(payload):
     """Detect investment-recommendation language in NI payloads.
 
     Safety guard only: policy/budget 「…加碼」 must not false-positive.
+    P2-074: factual foreign-investor / net buy-sell flow language is not advice.
     Scans serialized payload (including passed-through news text).
     """
     text = json.dumps(payload, ensure_ascii=False)
@@ -732,10 +806,37 @@ def recommendation_leak(payload):
             add("應該買")
         elif "應該賣" in token:
             add("應該賣")
-        elif re.search(r"\bbuy\b", low):
-            add("buy")
-        elif re.search(r"\bsell\b", low):
-            add("sell")
+        elif re.search(r"\bbuy\b", low) or re.search(r"\bsell\b", low):
+            # Strong spam / advice phrases always count.
+            if any(
+                tip in low
+                for tip in (
+                    "no-brainer",
+                    "on repeat",
+                    "should buy",
+                    "must buy",
+                    "buy the dip",
+                    "buy this stock",
+                    "sell this stock",
+                    "sell into strength",
+                )
+            ):
+                add("buy" if "buy" in low else "sell")
+                continue
+            # Bare buy/sell: skip factual flow language; require nearby advice marker.
+            start, end = matched.start(), matched.end()
+            window = text_l[max(0, start - 48): min(len(text_l), end + 48)]
+            if _FLOW_FACT_BUY_SELL_RE.search(window) or _FLOW_FACT_BUY_SELL_RE.search(text_l):
+                # Only skip when the match itself sits in a flow-fact window.
+                if _FLOW_FACT_BUY_SELL_RE.search(window):
+                    continue
+            if _window_has_advice_marker(text_l, start, end, radius=28):
+                add("buy" if "buy" in low else "sell")
+            elif low.strip() in ("buy", "sell"):
+                # Bare token without advice context — still flag (C9 desk notes).
+                add(low.strip())
+            else:
+                add("buy" if "buy" in low else "sell")
         elif "買進" in token or "賣出" in token:
             add(token if len(token) <= 24 else token[:24])
 

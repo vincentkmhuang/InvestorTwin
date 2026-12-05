@@ -394,6 +394,45 @@ def merge_key(candidate):
     return f"{event_type}|{subject}|unknown|{title_fp}"
 
 
+def calendar_same_event_allowed(left, right):
+    """
+    P2-069: Calendar uses the same Same-Event family/institution guard as News linking.
+    Macro/central-bank must not merge with MOPS corporate/earnings; different CB subjects
+    must not merge; different companies must not merge.
+    """
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    macro_types = frozenset({"central_bank", "macro_release", "policy", "market_event"})
+    corp_types = frozenset({"earnings", "corporate_event"})
+    left_type = str(left.get("eventType") or "other")
+    right_type = str(right.get("eventType") or "other")
+    if left_type in corp_types and right_type in macro_types:
+        return False
+    if right_type in corp_types and left_type in macro_types:
+        return False
+    left_subj = slugify(left.get("subject") or "")
+    right_subj = slugify(right.get("subject") or "")
+    if left_type == right_type and left_type in ("central_bank", "macro_release", "earnings", "corporate_event"):
+        if left_subj and right_subj and left_subj != right_subj:
+            return False
+    # Source hint: MOPS corporate must not absorb Discovery macro calendar rows.
+    left_src = lower(" ".join(str(x or "") for x in (left.get("source"), left.get("sourceUrl"), left.get("title"))))
+    right_src = lower(" ".join(str(x or "") for x in (right.get("source"), right.get("sourceUrl"), right.get("title"))))
+    left_mops = "mops" in left_src or "twse.com.tw" in left_src or "使用權" in left_src
+    right_mops = "mops" in right_src or "twse.com.tw" in right_src or "使用權" in right_src
+    left_macro = left_type in macro_types or any(
+        token in left_src for token in ("central bank", "rate hike", "rate decision", "fomc", "boj", "fed")
+    )
+    right_macro = right_type in macro_types or any(
+        token in right_src for token in ("central bank", "rate hike", "rate decision", "fomc", "boj", "fed")
+    )
+    if left_mops and right_macro:
+        return False
+    if right_mops and left_macro:
+        return False
+    return True
+
+
 def confidence_rank(value):
     return {"verified": 0, "unverified": 1, "unknown": 2}.get(str(value or ""), 3)
 
@@ -463,6 +502,14 @@ def dedup_merge(candidates):
             merged[key] = row
             order.append(key)
         else:
+            # P2-069: refuse coarse merges that fail Same-Event family/subject guard.
+            if not calendar_same_event_allowed(merged[key], row):
+                # Keep both under distinct keys derived from title fingerprint.
+                alt = key + "|sep|" + re.sub(r"[^a-z0-9]+", "", lower(row.get("title") or ""))[:32]
+                if alt not in merged:
+                    merged[alt] = row
+                    order.append(alt)
+                continue
             merged[key] = merge_candidates(merged[key], row)
             # Refresh eventId after merge if date upgraded.
             merged[key]["eventId"] = make_event_id(

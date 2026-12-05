@@ -240,13 +240,16 @@ def evaluate_event(event, group, evaluate, fixture_raw):
                     })
             evaluation_impact_status[key] = filled
 
-    discovery_only = bool(group) and all(
-        str(item.get("provenance") or "").strip() == "discovery"
-        or str(item.get("sourceId") or "").strip() == "web-discovery-daily"
-        for item in group
+    gate = load_module("discovery-safety-gate.py", "discovery_safety_gate")
+    discovery_only = gate.group_is_discovery_only(group)
+    # P2-058: unverified → corroborated → verified (evaluation layer only).
+    promotion = gate.assess_evidence_promotion(event, group)
+    evidence_confidence = gate.normalize_evidence_confidence(
+        promotion.get("evidenceConfidence")
     )
+    # Discovery-only (no official): always demote FACT → ESTIMATE; never Research Candidate.
+    # discoveryOnly flag meaning unchanged — promotion does not clear it.
     if discovery_only:
-        gate = load_module("discovery-safety-gate.py", "discovery_safety_gate")
         evaluation_impact_status = gate.demote_discovery_evidence_status(evaluation_impact_status)
         if isinstance(what_changed, dict):
             def _claim_list(values):
@@ -274,6 +277,25 @@ def evaluate_event(event, group, evaluate, fixture_raw):
             "researchQuestion": None,
             "stance": "Watch",
         }
+    elif evidence_confidence == "verified":
+        # Official present: demote Discovery claim rows only; never rewrite Discovery as official.
+        demoted_refs = []
+        for item in unique:
+            row = dict(item)
+            news_ref = str(row.get("newsRef") or "")
+            source_row = next(
+                (g for g in group if str(news_id(g)) == news_ref or str(g.get("url") or "") == news_ref),
+                None,
+            )
+            if source_row is not None and gate.is_discovery_news(source_row) and row.get("class") == "FACT":
+                claim = str(row.get("claim") or "").strip()
+                if claim and not claim.startswith("Discovery unverified"):
+                    claim = "Discovery unverified｜" + claim
+                row["class"] = "ESTIMATE"
+                row["claim"] = claim
+            demoted_refs.append(row)
+        unique = demoted_refs
+        evaluation_impact_status = evidence_status_from_refs(unique)
 
     if event.get("what") in ("acquire", "review", "complete", "terminate", "partnership", "other"):
         if isinstance(what_changed, dict) and what_changed.get("summary"):
@@ -300,7 +322,12 @@ def evaluate_event(event, group, evaluate, fixture_raw):
         },
         "evidenceRefs": unique,
         "discoveryOnly": discovery_only,
-        "evidenceConfidence": "unverified" if discovery_only else "mixed_or_official",
+        "evidenceConfidence": evidence_confidence,
+        "sourceHostCount": promotion.get("sourceHostCount"),
+        "hasOfficialSource": promotion.get("hasOfficialSource"),
+        "discoveryRefCount": promotion.get("discoveryRefCount"),
+        "promotionBlocked": promotion.get("promotionBlocked"),
+        "promotionReason": promotion.get("promotionReason"),
         "researchCandidate": {
             "eligible": result["researchCandidate"].get("eligible"),
             "reason": result["researchCandidate"].get("reason"),
@@ -366,7 +393,26 @@ def integrate(raw):
             "duplicateRejected": gated.get("duplicateRejected"),
         },
     }
-    leaked = evaluate.recommendation_leak(result)
+    # Thin leak probe — full NI payloads with large Discovery batches OOM json.dumps.
+    leak_probe = {
+        "news": [{"id": n.get("id"), "title": n.get("title")} for n in news],
+        "events": [{"eventId": e.get("eventId"), "what": e.get("what"), "subject": e.get("subject")} for e in events],
+        "evaluations": [
+            {
+                "eventRef": ev.get("eventRef"),
+                "evidenceConfidence": ev.get("evidenceConfidence"),
+                "whatChanged": (ev.get("whatChanged") or {}).get("summary")
+                if isinstance(ev.get("whatChanged"), dict)
+                else ev.get("whatChanged"),
+            }
+            for ev in evaluations
+        ],
+        "researchCandidates": [
+            {"eventRef": c.get("eventRef"), "researchQuestion": c.get("researchQuestion")}
+            for c in research_candidates
+        ],
+    }
+    leaked = evaluate.recommendation_leak(leak_probe)
     if leaked:
         fail("integration leaked recommendation language: " + ", ".join(leaked))
     return result

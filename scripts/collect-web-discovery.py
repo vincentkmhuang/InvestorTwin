@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from collections import Counter, defaultdict
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -39,21 +40,49 @@ TOPIC_GROUPS = (
     ("inflation", "inflation CPI PPI consumer prices"),
     ("employment", "employment payrolls unemployment labor market"),
     ("rates", "bond yields interest rates treasury"),
-    ("oil_energy", "oil energy crude EIA petroleum"),
-    ("semiconductor_ai", "semiconductor AI infrastructure chips"),
+    # P2-082: event-specific EN phrases (less India "markets this week" roundup noise).
+    ("oil_energy", "Brent WTI crude oil price EIA inventory"),
+    ("semiconductor_ai", "NVIDIA HBM AI chip semiconductor GPU"),
     ("fx", "FX currency dollar yen euro exchange rate"),
-    ("geopolitics", "geopolitics trade sanctions tariffs"),
+    ("geopolitics", "US China tariffs Russia sanctions trade"),
     ("corporate_actions", "merger acquisition guidance corporate action"),
     ("earnings", "earnings results quarterly report revenue"),
-    # P2-053 — minimal Taiwan Discovery query groups (same pipeline; no new adapter).
-    ("taiwan_stock_market", "Taiwan stock market TAIEX"),
-    ("taiwan_institutional_flows", "Taiwan foreign institutional investor flows"),
-    ("taiwan_semiconductor", "Taiwan semiconductor foundry"),
-    ("taiwan_ai_supply_chain", "Taiwan AI supply chain servers"),
-    ("taiwan_exports_economy", "Taiwan exports economy GDP"),
-    ("taiwan_earnings", "Taiwan listed company earnings guidance"),
-    ("taiwan_regulation_policy", "Taiwan financial regulation policy FSC TWSE"),
+    # P2-053/P2-055/P2-073 — Taiwan Discovery query groups (short natural phrases; same pipeline).
+    # P2-073: English event-specific phrases (Bing News RSS setlang=en-US returns 0 for CJK-only).
+    ("taiwan_stock_market", "TAIEX Taiwan stocks market"),
+    ("taiwan_institutional_flows", "Taiwan foreign investors net buy sell"),
+    ("taiwan_semiconductor", "TSMC Taiwan semiconductor CoWoS"),
+    ("taiwan_ai_supply_chain", "Taiwan AI server Quanta Wiwynn Foxconn"),
+    ("taiwan_exports_economy", "Taiwan export orders"),
+    ("taiwan_earnings", "Taiwan monthly revenue guidance earnings"),
+    ("taiwan_regulation_policy", "FSC Taiwan financial regulator"),
+    # P2-076 — second-source recall (Chinese / local publishers; no new adapters).
+    ("taiwan_flows_confirm", "外資賣超 台股"),
+    ("taiwan_flows_confirm_compal", "外資賣超 仁寶"),
+    ("taiwan_taiex_confirm", "台股 收盤 加權指數"),
+    # P2-085 — Global second-source recall (alternate EN angles; no threshold change).
+    ("oil_energy_confirm", "EIA crude oil inventories draw build"),
+    ("geopolitics_confirm", "Russia Iran sanctions US tariff bill"),
+    ("semiconductor_confirm", "TSMC foundry chip capacity CoWoS"),
+    ("ai_infrastructure_confirm", "AI data center GPU HBM supply NVIDIA"),
 )
+
+# P2-076: confirm topics avoid English upcoming/scheduled windows that zero out CJK Bing recall.
+TAIWAN_CONFIRM_TOPIC_IDS = frozenset({
+    "taiwan_flows_confirm",
+    "taiwan_flows_confirm_compal",
+    "taiwan_taiex_confirm",
+})
+TAIWAN_CONFIRM_WINDOWS = ("", "本週", "today")
+
+# P2-085: Global confirm topics use short windows (avoid upcoming/scheduled noise).
+GLOBAL_CONFIRM_TOPIC_IDS = frozenset({
+    "oil_energy_confirm",
+    "geopolitics_confirm",
+    "semiconductor_confirm",
+    "ai_infrastructure_confirm",
+})
+GLOBAL_CONFIRM_WINDOWS = ("", "today", "this week")
 
 TIME_WINDOWS = ("today", "this week", "upcoming", "scheduled")
 
@@ -75,6 +104,13 @@ TOPIC_WEIGHT = {
     "taiwan_exports_economy": 7,
     "taiwan_earnings": 7,
     "taiwan_regulation_policy": 7,
+    "taiwan_flows_confirm": 9,
+    "taiwan_flows_confirm_compal": 9,
+    "taiwan_taiex_confirm": 8,
+    "oil_energy_confirm": 7,
+    "geopolitics_confirm": 7,
+    "semiconductor_confirm": 7,
+    "ai_infrastructure_confirm": 7,
     "other": 2,
 }
 
@@ -97,23 +133,53 @@ TOPIC_KEYWORDS = {
     "taiwan_stock_market": (
         "taiwan", "taiex", "twse", "tpex", "台股", "台灣", "臺灣", "加權",
     ),
+    # P2-073: drop bare "taiwan" so preferred-topic keep requires flow language (not Coupang/tourism).
     "taiwan_institutional_flows": (
-        "外資", "三大法人", "投信", "自營", "foreign investor", "institutional", "taiwan",
+        "外資", "三大法人", "foreign investor", "foreign investors",
+        "foreign buying", "foreign selling", "net sell", "net buy",
+        "institutional flow", "institutional investors",
     ),
     "taiwan_semiconductor": (
         "taiwan", "foundry", "台積電", "tsmc", "半導體", "晶圓", "semiconductor",
+        "advanced process", "cowos", "先進製程",
     ),
     "taiwan_ai_supply_chain": (
-        "taiwan", "ai server", "odm", "供應鏈", "先進封裝", "cowoos", "hbm",
+        "taiwan", "ai server", "odm", "供應鏈", "hbm", "ai servers",
+        "ai伺服器", "緯穎", "廣達", "foxconn", "quanta", "wiwynn",
     ),
     "taiwan_exports_economy": (
-        "taiwan", "export", "出口", "gdp", "economy", "景氣", "外銷",
+        "taiwan", "export", "exports", "出口", "gdp", "economy", "trade surplus",
+        "export growth", "export orders", "出口訂單", "industrial production",
     ),
     "taiwan_earnings": (
-        "taiwan", "earnings", "guidance", "法說", "財報", "營收", "listed",
+        "taiwan", "earnings", "revenue", "profit", "guidance", "results",
+        "法說", "財報", "營收", "quarterly", "monthly revenue",
     ),
     "taiwan_regulation_policy": (
-        "taiwan", "fsc", "金管會", "twse", "證交所", "regulation", "policy", "mops",
+        "taiwan", "fsc", "金管會", "twse", "證交所", "financial supervisory",
+        "regulator", "capital market", "mops",
+    ),
+    "taiwan_flows_confirm": (
+        "外資", "賣超", "買超", "三大法人", "台股", "taiwan", "foreign",
+    ),
+    "taiwan_flows_confirm_compal": (
+        "外資", "賣超", "仁寶", "compal", "台股",
+    ),
+    "taiwan_taiex_confirm": (
+        "台股", "加權", "收盤", "taiex", "taiwan",
+    ),
+    # P2-085 Global confirm — keep preferred when core markers present.
+    "oil_energy_confirm": (
+        "oil", "crude", "brent", "wti", "eia", "inventory", "inventories", "petroleum",
+    ),
+    "geopolitics_confirm": (
+        "sanction", "tariff", "russia", "iran", "embargo", "trade",
+    ),
+    "semiconductor_confirm": (
+        "semiconductor", "chip", "foundry", "tsmc", "cowos", "wafer", "半導體",
+    ),
+    "ai_infrastructure_confirm": (
+        "nvidia", "gpu", "hbm", "ai infrastructure", "data center", "datacenter", "ai server",
     ),
 }
 
@@ -121,6 +187,521 @@ LOW_VALUE_MARKERS = (
     "horoscope", "recipe", "celebrity", "sports score", "lottery", "crossword",
     "what is my", "dating tips", "weight loss", "astrology", "meme stock joke",
 )
+
+# P2-074: investment-advice spam in Discovery titles/snippets (not factual net buy/sell flows).
+RECOMMENDATION_SPAM_MARKERS = (
+    "no-brainer buy",
+    "no brainer buy",
+    "buy on repeat",
+    "should buy",
+    "must buy",
+    "strong buy",
+    "buy this stock",
+    "sell this stock",
+    "stocks to buy",
+    "stock to buy",
+    "top buy",
+    "best buy now",
+    "buy the dip",
+    "sell into strength",
+    "analysts say buy",
+    "we recommend buying",
+    "we recommend selling",
+    # P2-084: insider-trading color often leaks gate "sell" into evaluations.
+    "insiders trim",
+    "insider selling",
+    "insiders sell",
+    "trim stakes",
+    # Stock-tip / clickbait recommendation headlines that pollute Discovery & fail NI guard.
+    "stock a buy",
+    "stock is a buy",
+    "a buy after",
+    "a buy right now",
+    "buy and hold",
+    "if i could buy",
+    "stocks to sell",
+    "stock to sell",
+    "time to buy",
+    "time to sell",
+    "worth buying",
+    "worth selling",
+    "rating to buy",
+    "rating to sell",
+    "別急著跟單",
+)
+
+# Soft per-topic caps for discovery selection (does not raise global caps / promotion).
+MAX_PER_TOPIC_TOP50 = 10
+MAX_PER_TOPIC_INTO_NI = 5
+# Soft floor: when Taiwan candidates exist, keep at least this many taiwan_* in intoNI.
+MIN_TAIWAN_INTO_NI = 6
+
+# P2-084 — intoNI category diversity (cap stays 20; promotion / Top50 rules unchanged).
+# Soft floors: qualified Top50 survivors only; empty seats stay empty.
+INTONI_CATEGORY_RESERVES = (
+    ("oil_energy", 1),
+    ("geopolitics", 1),
+    ("semiconductor", 1),
+    ("ai_infrastructure", 1),
+)
+# Protect high-importance Macro/CB — soft floor + soft ceiling (not monopoly).
+INTONI_MACRO_SOFT_FLOOR = 3
+INTONI_MACRO_GROUP_CAP = 8
+# Taiwan soft floor (same intent as MIN_TAIWAN_INTO_NI; applied via category key).
+INTONI_TAIWAN_SOFT_FLOOR = MIN_TAIWAN_INTO_NI
+# Skip focus reserve if best-in-category score is far below the pool's best (anti low-quality fill).
+INTONI_RESERVE_MIN_SCORE_RATIO = 0.30
+
+# P2-083 — Top50 category diversity only (intoNI / promotion unchanged).
+# Soft floors: qualified candidates only; empty seats stay empty (no low-quality fill).
+TOP50_CATEGORY_RESERVES = (
+    ("oil_energy", 3),
+    ("geopolitics", 3),
+    ("semiconductor", 2),
+    ("ai_infrastructure", 2),
+)
+# Soft ceiling so Macro/CB cannot monopolize Top50 (~30 → ≤ this).
+TOP50_MACRO_GROUP_CAP = 14
+# P2-108: when seeding evidence pairs, do not wipe Macro/CB below this floor.
+TOP50_MACRO_SOFT_FLOOR = 3
+# Protect Taiwan Discovery share when Global reserves claim seats.
+TOP50_TAIWAN_SOFT_FLOOR = 12
+TOP50_MACRO_TOPICS = frozenset({
+    "central_banks", "inflation", "employment", "rates",
+})
+TOP50_AI_MARKERS = (
+    "ai infrastructure", "ai server", "gpu", "nvidia", "datacenter", "data center", "hbm",
+)
+TOP50_SEMI_MARKERS = (
+    "semiconductor", "chip", "foundry", "wafer", "tsmc", "cowos", "半導體",
+)
+
+# P2-100 — Taiwan market-information theme retention (selection only).
+# Problem: taiwan_* soft floor was one bucket, so taiwan_semiconductor / generic
+# stock color consumed seats and squeezed flows / exports / market-move to 0.
+# Soft reserves: qualified candidates only; empty seats stay empty (no pad).
+# Does not change promotion / evidence / linking / Global category rules.
+TAIWAN_THEME_FLOWS = frozenset({
+    "taiwan_institutional_flows",
+    "taiwan_flows_confirm",
+    "taiwan_flows_confirm_compal",
+})
+TAIWAN_THEME_EXPORTS = frozenset({
+    "taiwan_exports_economy",
+})
+TAIWAN_THEME_MARKET_MOVE = frozenset({
+    "taiwan_stock_market",
+    "taiwan_taiex_confirm",
+})
+TOP50_TAIWAN_THEME_RESERVES = (
+    ("taiwan_flows", 2),
+    ("taiwan_exports", 1),
+    ("taiwan_market_move", 2),
+)
+INTONI_TAIWAN_THEME_RESERVES = (
+    ("taiwan_flows", 1),
+    ("taiwan_exports", 1),
+    ("taiwan_market_move", 1),
+)
+
+# P2-087 — claim-aware pair retention (Oil/Geo only).
+# Not a soft-floor=2: only retains a second row when it is a confirmed same-claim
+# independent publisher partner of an already-selected primary.
+PAIR_RETENTION_CATEGORIES = frozenset({"oil_energy", "geopolitics"})
+# Cap pairwise scans within a category (quality pools can be large).
+PAIR_RETENTION_MAX_COMPARE = 24
+# P2-108 — when BOTH pair members missed Top50/intoNI, seed up to this many
+# high-importance claim pairs **per category** (primary + independent second).
+# Evidence gate unchanged.
+PAIR_SEED_MAX_PAIRS_PER_CATEGORY = 2
+# High-importance Global markers (selection / retention only — not Brief promotion).
+GEO_IMPORTANCE_MARKERS = (
+    "trump-xi", "trump xi", "xi-trump", "xi trump", "trump–xi", "trump—xi",
+    "us-china", "us china", "u.s.-china", "u.s. china", "sino-us", "sino us",
+    "trade talks", "trade talk", "trade summit", "summit",
+    "tariff", "tariffs", "sanction", "sanctions",
+    "貿易談判", "貿易戰", "峰會", "關稅", "制裁", "川習", "習川",
+)
+OIL_IMPORTANCE_MARKERS = (
+    "eia", "crude inventory", "crude inventories", "oil inventory", "oil inventories",
+    "brent", "wti", "petroleum", "原油庫存", "石油庫存",
+)
+MACRO_IMPORTANCE_MARKERS = (
+    "fomc", "federal reserve", "rate decision", "interest rate decision",
+    "ecb", "boj", "bank of japan", "cpi", "nfp", "payroll",
+    "升息", "降息", "利率決議", "聯準會", "日銀",
+)
+
+
+def _load_discovery_gate():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "discovery-safety-gate.py")
+    name = "discovery_safety_gate_pair"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _pair_row_url(row):
+    return str((row or {}).get("url") or (row or {}).get("id") or "").strip()
+
+
+def _pair_news_view(row):
+    """Normalize Top50 proxy / News Object for gate publisher + same_core_claim."""
+    row = row if isinstance(row, dict) else {}
+    return {
+        "title": row.get("title"),
+        "summary": row.get("summary") or row.get("snippet") or "",
+        "snippet": row.get("snippet") or row.get("summary") or "",
+        "url": _pair_row_url(row),
+        "source": row.get("source"),
+        "sourceId": row.get("sourceId") or SOURCE_ID,
+        "provenance": row.get("provenance") or "discovery",
+        "subject": row.get("subject") or row.get("topicId"),
+        "topicId": row.get("topicId") or row.get("subject"),
+    }
+
+
+def _importance_hay(row):
+    row = row if isinstance(row, dict) else {}
+    return f"{row.get('title') or ''} {row.get('snippet') or ''} {row.get('summary') or ''}".lower()
+
+
+def is_high_importance_global_candidate(row):
+    """
+    P2-108: selection-only importance for evidence-candidate retention.
+    Does not change evidenceConfidence / promotion / Brief eligibility.
+    """
+    row = row if isinstance(row, dict) else {}
+    hay = _importance_hay(row)
+    cat = top50_category_key(_pair_news_view(row))
+    if cat == "geopolitics":
+        return any(m in hay for m in GEO_IMPORTANCE_MARKERS)
+    if cat == "oil_energy":
+        return any(m in hay for m in OIL_IMPORTANCE_MARKERS)
+    if cat == "global_macro":
+        return any(m in hay for m in MACRO_IMPORTANCE_MARKERS)
+    return False
+
+
+def geo_seed_priority(row):
+    """
+    Rank geopolitics evidence seeds: summit / US-China / trade talks ahead of
+    generic sanctions-only prints (selection only).
+    """
+    hay = _importance_hay(row)
+    score = 0
+    if any(
+        m in hay
+        for m in (
+            "trump-xi", "trump xi", "xi-trump", "xi trump",
+            "us-china", "us china", "u.s.-china", "u.s. china",
+            "trade talks", "trade talk", "trade summit", "summit",
+            "川習", "習川", "貿易談判", "峰會",
+        )
+    ):
+        score += 3
+    if any(m in hay for m in ("tariff", "tariffs", "sanction", "sanctions", "關稅", "制裁")):
+        score += 1
+    return score
+
+
+def _pair_rank_key(row):
+    """Prefer high-importance + score when scanning claim pairs (P2-108)."""
+    row = row if isinstance(row, dict) else {}
+    return (
+        1 if is_high_importance_global_candidate(row) else 0,
+        geo_seed_priority(row),
+        int(row.get("_score") or 0),
+    )
+
+
+def _load_link_module():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "link-news-events.py")
+    name = "link_news_events_pair"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def discover_claim_pairs(rows, categories=None):
+    """
+    P2-087: find valid primary/second pairs among quality-filtered candidates.
+    Criteria: Oil/Geo category, independent publishers, not title-syndication,
+    gate.same_core_claim AND link.compare Same Event (blocks draw≠build etc.).
+    Does not mint corroborated by itself.
+    Returns list of (url_a, url_b, row_a, row_b).
+    """
+    categories = frozenset(categories or PAIR_RETENTION_CATEGORIES)
+    gate = _load_discovery_gate()
+    link = _load_link_module()
+    evaluate = link.load_eval_module()
+    by_cat = defaultdict(list)
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        view = _pair_news_view(row)
+        cat = top50_category_key(view)
+        if cat not in categories:
+            continue
+        url = _pair_row_url(view)
+        if not url:
+            continue
+        by_cat[cat].append(row)
+
+    pairs = []
+    seen_pair = set()
+    for cat, group in by_cat.items():
+        # P2-108: prefer high-importance candidates inside the compare window.
+        group = sorted(
+            group,
+            key=lambda r: (
+                -_pair_rank_key(r)[0],
+                -_pair_rank_key(r)[1],
+                -_pair_rank_key(r)[2],
+            ),
+        )[: int(PAIR_RETENTION_MAX_COMPARE)]
+        for i in range(len(group)):
+            left = _pair_news_view(group[i])
+            left_url = _pair_row_url(left)
+            left_pub = gate.publisher_key(left)
+            left_fp = gate.title_fingerprint(left.get("title") or "")
+            if not left_pub:
+                continue
+            for j in range(i + 1, len(group)):
+                right = _pair_news_view(group[j])
+                right_url = _pair_row_url(right)
+                if left_url == right_url:
+                    continue
+                right_pub = gate.publisher_key(right)
+                if not right_pub or right_pub == left_pub:
+                    continue
+                right_fp = gate.title_fingerprint(right.get("title") or "")
+                if left_fp and right_fp and left_fp == right_fp:
+                    continue
+                if not gate.same_core_claim(left, right):
+                    continue
+                # Oil: keep Same Event (P2-085 draw≠build). Summit / US-China / trade-talks
+                # geopolitics: same_core_claim is enough for evidence-candidate retention
+                # (P2-108) — link.compare often returns Separate for UNKNOWN-subject narratives.
+                # Generic sanctions-only still requires Same Event to avoid geo flood.
+                # Does not change evidence gate / promotion.
+                hi_geo = (
+                    cat == "geopolitics"
+                    and geo_seed_priority(group[i]) >= 3
+                    and geo_seed_priority(group[j]) >= 3
+                )
+                if not hi_geo:
+                    try:
+                        la = link.analyze({
+                            **left,
+                            "sourceId": SOURCE_ID,
+                            "provenance": "discovery",
+                            "factConfidence": "unverified",
+                            "publishedTime": group[i].get("publishedTime") or utc_now_iso(),
+                        }, evaluate)
+                        lb = link.analyze({
+                            **right,
+                            "sourceId": SOURCE_ID,
+                            "provenance": "discovery",
+                            "factConfidence": "unverified",
+                            "publishedTime": group[j].get("publishedTime") or utc_now_iso(),
+                        }, evaluate)
+                        if link.compare(la, lb)[0] != "Same Event":
+                            continue
+                    except Exception:
+                        continue
+                key = tuple(sorted((left_url, right_url)))
+                if key in seen_pair:
+                    continue
+                seen_pair.add(key)
+                pairs.append((left_url, right_url, group[i], group[j]))
+    return pairs
+
+
+def apply_claim_pair_retention(
+    selected,
+    pool_rows,
+    limit,
+    *,
+    counts_topic,
+    counts_cat,
+    used_urls,
+    url_fn,
+    topic_fn,
+    cat_fn,
+    max_per_topic,
+    macro_soft_floor=0,
+    taiwan_soft_floor=0,
+    macro_group_cap=None,
+    categories=None,
+):
+    """
+    Claim-aware evidence-candidate retention (P2-087 / P2-108).
+    - If exactly one member of a valid claim pair is selected, pull the partner in.
+    - P2-108: if BOTH members missed selection but the pair is high-importance
+      Global (geo summit/trade/sanctions, oil inventory, etc.), seed primary then
+      independent second (capped by PAIR_SEED_MAX_PAIRS_PER_CATEGORY).
+    At capacity: swap Macro above soft floor, else other non-Taiwan-floor filler.
+    Never drops Taiwan below soft floor. Never forces low-quality unpaired rows.
+    Does not mint corroborated / verified — evidence gate unchanged.
+    """
+    limit = max(0, int(limit))
+    if not selected or not pool_rows or limit <= 0:
+        return selected
+
+    pairs = discover_claim_pairs(pool_rows, categories=categories)
+    if not pairs:
+        return selected
+
+    by_url = {}
+    for row in pool_rows:
+        if isinstance(row, dict):
+            u = url_fn(row)
+            if u and u not in by_url:
+                by_url[u] = row
+
+    pair_urls = set()
+    for a, b, _ra, _rb in pairs:
+        pair_urls.add(a)
+        pair_urls.add(b)
+
+    macro_cap = (
+        int(macro_group_cap)
+        if macro_group_cap is not None
+        else (TOP50_MACRO_GROUP_CAP if limit >= 40 else INTONI_MACRO_GROUP_CAP)
+    )
+
+    def _can_add(row):
+        u = url_fn(row)
+        if not u or u in used_urls:
+            return False
+        topic = topic_fn(row)
+        if counts_topic[topic] >= max_per_topic:
+            return False
+        if cat_fn(row) == "global_macro" and counts_cat["global_macro"] >= macro_cap:
+            return False
+        return True
+
+    def _add(row):
+        if not _can_add(row):
+            return False
+        selected.append(row)
+        u = url_fn(row)
+        used_urls.add(u)
+        counts_topic[topic_fn(row)] += 1
+        counts_cat[cat_fn(row)] += 1
+        return True
+
+    def _swap_for(row):
+        """Drop a disposable seat so pair partner can enter."""
+        taiwan_floor = int(taiwan_soft_floor or 0)
+        macro_floor = int(macro_soft_floor or 0)
+
+        def _try_drop(predicate):
+            for i in range(len(selected) - 1, -1, -1):
+                if not predicate(selected[i]):
+                    continue
+                drop_u = url_fn(selected[i])
+                if drop_u in pair_urls:
+                    continue
+                dropped = selected.pop(i)
+                counts_topic[topic_fn(dropped)] = max(0, counts_topic[topic_fn(dropped)] - 1)
+                counts_cat[cat_fn(dropped)] = max(0, counts_cat[cat_fn(dropped)] - 1)
+                used_urls.discard(url_fn(dropped))
+                if _add(row):
+                    return True
+                selected.insert(i, dropped)
+                used_urls.add(url_fn(dropped))
+                counts_topic[topic_fn(dropped)] += 1
+                counts_cat[cat_fn(dropped)] += 1
+                return False
+            return False
+
+        # 1) Excess Taiwan above soft floor (keeps Taiwan floor intact).
+        if int(counts_cat.get("taiwan") or 0) > taiwan_floor:
+            if _try_drop(lambda r: cat_fn(r) == "taiwan" and int(counts_cat.get("taiwan") or 0) > taiwan_floor):
+                return True
+        # 2) Non-taiwan, non-macro, non-Oil/Geo filler.
+        if _try_drop(
+            lambda r: cat_fn(r) not in ("taiwan", "global_macro")
+            and cat_fn(r) not in PAIR_RETENTION_CATEGORIES
+        ):
+            return True
+        # 3) Macro only above soft floor (P2-108: protect CB/macro seats).
+        if int(counts_cat.get("global_macro") or 0) > macro_floor:
+            if _try_drop(lambda r: cat_fn(r) == "global_macro"):
+                return True
+        return False
+
+    def _admit(row):
+        if url_fn(row) in used_urls:
+            return True
+        if len(selected) < limit:
+            return _add(row)
+        return _swap_for(row)
+
+    # Prefer stronger pairs first when seeding both-out (P2-108).
+    ordered_pairs = sorted(
+        pairs,
+        key=lambda p: (
+            -int(is_high_importance_global_candidate(p[2]) and is_high_importance_global_candidate(p[3])),
+            # Prefer geopolitics slightly so oil inventory pairs do not starve geo seeds.
+            0 if cat_fn(p[2]) == "geopolitics" or cat_fn(p[3]) == "geopolitics" else 1,
+            # Summit / US-China / trade talks ahead of generic sanctions-only.
+            -(geo_seed_priority(p[2]) + geo_seed_priority(p[3])),
+            -max(int(p[2].get("_score") or 0), int(p[3].get("_score") or 0)),
+        ),
+    )
+
+    seeded_both_out = Counter()
+    for url_a, url_b, ra, rb in ordered_pairs:
+        a_in = url_a in used_urls
+        b_in = url_b in used_urls
+        if a_in and b_in:
+            continue
+        if a_in != b_in:
+            # P2-087: exactly one present → pull missing partner.
+            missing_url = url_b if a_in else url_a
+            partner = by_url.get(missing_url)
+            if partner:
+                _admit(partner)
+            continue
+        # P2-108: both missed — seed high-importance evidence candidates only.
+        seed_cat = cat_fn(ra) if cat_fn(ra) in PAIR_RETENTION_CATEGORIES else cat_fn(rb)
+        if seeded_both_out[seed_cat] >= int(PAIR_SEED_MAX_PAIRS_PER_CATEGORY):
+            continue
+        if not (
+            is_high_importance_global_candidate(ra)
+            and is_high_importance_global_candidate(rb)
+        ):
+            continue
+        # Geopolitics both-out seeds require summit / US-China / trade-talks priority
+        # (not generic sanctions-only), to avoid Low-quality geo flood.
+        if seed_cat == "geopolitics" and (
+            geo_seed_priority(ra) < 3 or geo_seed_priority(rb) < 3
+        ):
+            continue
+        # Higher score enters as primary; independent second follows.
+        if int(ra.get("_score") or 0) >= int(rb.get("_score") or 0):
+            primary, second = ra, rb
+        else:
+            primary, second = rb, ra
+        if not _admit(primary):
+            continue
+        if not _admit(second):
+            seeded_both_out[seed_cat] += 1
+            continue
+        seeded_both_out[seed_cat] += 1
+
+    return selected[:limit]
 
 FIXED_SOURCE_HOSTS = (
     "federalreserve.gov",
@@ -272,14 +853,36 @@ def normalize_source_label(label, url=""):
 def build_queries():
     queries = []
     for topic_id, topic_phrase in TOPIC_GROUPS:
-        for window in TIME_WINDOWS:
+        if topic_id in TAIWAN_CONFIRM_TOPIC_IDS:
+            windows = TAIWAN_CONFIRM_WINDOWS
+        elif topic_id in GLOBAL_CONFIRM_TOPIC_IDS:
+            windows = GLOBAL_CONFIRM_WINDOWS
+        else:
+            windows = TIME_WINDOWS
+        for window in windows:
+            suffix = f" {window}" if str(window).strip() else ""
+            win_id = str(window).strip().replace(" ", "_") or "none"
             queries.append({
-                "queryId": f"{topic_id}__{window.replace(' ', '_')}",
+                "queryId": f"{topic_id}__{win_id}",
                 "topicId": topic_id,
-                "timeWindow": window,
-                "q": f"{topic_phrase} {window}",
+                "timeWindow": window or "this week",
+                "q": f"{topic_phrase}{suffix}".strip(),
             })
     return queries
+
+
+def expected_query_count():
+    """Expected build_queries() size after confirm-window splits (P2-076/P2-085)."""
+    total = 0
+    for topic_id, _phrase in TOPIC_GROUPS:
+        if topic_id in TAIWAN_CONFIRM_TOPIC_IDS:
+            windows = TAIWAN_CONFIRM_WINDOWS
+        elif topic_id in GLOBAL_CONFIRM_TOPIC_IDS:
+            windows = GLOBAL_CONFIRM_WINDOWS
+        else:
+            windows = TIME_WINDOWS
+        total += len(windows)
+    return total
 
 
 def classify_topic(title, snippet, preferred=None):
@@ -312,6 +915,471 @@ def is_low_value(title, snippet):
     return False
 
 
+def is_recommendation_spam(title, snippet):
+    """True for investment-advice spam. Factual 'foreign investors buy/sell' is not spam."""
+    hay = f"{title} {snippet}".lower()
+    if not hay.strip():
+        return False
+    return any(marker in hay for marker in RECOMMENDATION_SPAM_MARKERS)
+
+
+def topic_key_for_row(row):
+    return str(row.get("topicId") or row.get("subject") or "other").strip() or "other"
+
+
+def taiwan_theme_key(row):
+    """
+    P2-100: Taiwan market-information sub-theme for retention only.
+    Returns taiwan_flows / taiwan_exports / taiwan_market_move, else None.
+    Does not change top50_category_key (still 'taiwan').
+    """
+    topic = topic_key_for_row(row)
+    if topic in TAIWAN_THEME_FLOWS:
+        return "taiwan_flows"
+    if topic in TAIWAN_THEME_EXPORTS:
+        return "taiwan_exports"
+    if topic in TAIWAN_THEME_MARKET_MOVE:
+        return "taiwan_market_move"
+    return None
+
+
+def top50_category_key(row):
+    """
+    P2-083 Top50 diversity bucket (selection only; does not change subject/topicId).
+    Semiconductor vs AI Infrastructure share topic semiconductor_ai — split by markers.
+    P2-085: Global confirm topics map to parent Global categories.
+    """
+    topic = topic_key_for_row(row)
+    if topic in ("oil_energy", "oil_energy_confirm"):
+        return "oil_energy"
+    if topic in ("geopolitics", "geopolitics_confirm"):
+        return "geopolitics"
+    if topic == "semiconductor_confirm":
+        return "semiconductor"
+    if topic == "ai_infrastructure_confirm":
+        return "ai_infrastructure"
+    if topic in TOP50_MACRO_TOPICS:
+        return "global_macro"
+    if topic.startswith("taiwan_"):
+        return "taiwan"
+    if topic == "semiconductor_ai":
+        hay = f"{row.get('title') or ''} {row.get('snippet') or ''} {row.get('summary') or ''}".lower()
+        ai_hits = sum(1 for m in TOP50_AI_MARKERS if m in hay)
+        semi_hits = sum(1 for m in TOP50_SEMI_MARKERS if m in hay)
+        if ai_hits > semi_hits:
+            return "ai_infrastructure"
+        if semi_hits > 0 or ai_hits > 0:
+            # Tie or semi-leaning → semiconductor bucket; pure AI-only already handled.
+            return "semiconductor" if semi_hits >= ai_hits else "ai_infrastructure"
+        return "semiconductor"
+    return "other"
+
+
+def diversify_top50(scored_rows, limit=None, max_per_topic=None):
+    """
+    P2-083 Top50 selection: quality pools first, then soft category floors + Macro ceiling.
+    Does not raise MAX_CANDIDATES. Does not lower filters. Empty reserve seats stay empty.
+    intoNI ranking uses diversify_intoni (P2-084).
+    """
+    limit = MAX_CANDIDATES if limit is None else max(0, int(limit))
+    max_per_topic = MAX_PER_TOPIC_TOP50 if max_per_topic is None else max(1, int(max_per_topic))
+    scored_rows = list(scored_rows or [])
+
+    by_cat = defaultdict(list)
+    for score, row in scored_rows:
+        if isinstance(row, dict):
+            by_cat[top50_category_key(row)].append((int(score or 0), row))
+
+    selected = []
+    counts_topic = Counter()
+    counts_cat = Counter()
+    used_urls = set()
+
+    def _can_add(row, *, relax_macro_cap=False):
+        topic = topic_key_for_row(row)
+        if counts_topic[topic] >= max_per_topic:
+            return False
+        cat = top50_category_key(row)
+        if (
+            not relax_macro_cap
+            and cat == "global_macro"
+            and counts_cat["global_macro"] >= TOP50_MACRO_GROUP_CAP
+        ):
+            return False
+        return True
+
+    def _add(row, *, relax_macro_cap=False):
+        url = str(row.get("url") or "")
+        if not url or url in used_urls:
+            return False
+        if not _can_add(row, relax_macro_cap=relax_macro_cap):
+            return False
+        selected.append(row)
+        used_urls.add(url)
+        topic = topic_key_for_row(row)
+        cat = top50_category_key(row)
+        counts_topic[topic] += 1
+        counts_cat[cat] += 1
+        return True
+
+    def _take_from_category(cat, n):
+        taken = 0
+        for _score, row in by_cat.get(cat, []):
+            if len(selected) >= limit or taken >= n:
+                break
+            if _add(row):
+                taken += 1
+        return taken
+
+    # Phase 1 — soft floors for underrepresented Global categories (qualified only).
+    for cat, n in TOP50_CATEGORY_RESERVES:
+        _take_from_category(cat, int(n))
+
+    # Phase 1.5 — P2-100 Taiwan theme soft reserves (flows / exports / market-move).
+    # Qualified only; empty seats stay empty. Prevents semiconductor-only Taiwan fill.
+    by_tw_theme = defaultdict(list)
+    for score, row in by_cat.get("taiwan", []):
+        theme = taiwan_theme_key(row)
+        if theme:
+            by_tw_theme[theme].append((score, row))
+    for theme, n in TOP50_TAIWAN_THEME_RESERVES:
+        taken = 0
+        for _score, row in by_tw_theme.get(theme, []):
+            if len(selected) >= limit or taken >= int(n):
+                break
+            if _add(row):
+                taken += 1
+
+    # Phase 2 — score-ordered fill with per-topic + Macro group caps.
+    for _score, row in scored_rows:
+        if len(selected) >= limit:
+            break
+        if not isinstance(row, dict):
+            continue
+        _add(row)
+
+    # Phase 3 — Taiwan soft floor: backfill from Taiwan pool; swap Macro excess only.
+    taiwan_need = max(0, int(TOP50_TAIWAN_SOFT_FLOOR) - int(counts_cat.get("taiwan") or 0))
+    if taiwan_need > 0:
+        for _score, row in by_cat.get("taiwan", []):
+            if taiwan_need <= 0:
+                break
+            url = str(row.get("url") or "")
+            if not url or url in used_urls:
+                continue
+            if not _can_add(row):
+                continue
+            if len(selected) < limit:
+                if _add(row):
+                    taiwan_need -= 1
+                continue
+            # At capacity: swap a Macro row (never another Taiwan / reserve floor row).
+            swap_idx = None
+            for i in range(len(selected) - 1, -1, -1):
+                if top50_category_key(selected[i]) == "global_macro":
+                    swap_idx = i
+                    break
+            if swap_idx is None:
+                break
+            dropped = selected.pop(swap_idx)
+            dropped_topic = topic_key_for_row(dropped)
+            dropped_cat = top50_category_key(dropped)
+            counts_topic[dropped_topic] = max(0, counts_topic[dropped_topic] - 1)
+            counts_cat[dropped_cat] = max(0, counts_cat[dropped_cat] - 1)
+            used_urls.discard(str(dropped.get("url") or ""))
+            if _add(row):
+                taiwan_need -= 1
+            else:
+                # Restore if add failed.
+                selected.insert(swap_idx, dropped)
+                used_urls.add(str(dropped.get("url") or ""))
+                counts_topic[dropped_topic] += 1
+                counts_cat[dropped_cat] += 1
+                break
+
+    # P2-087 — retain confirmed Oil/Geo claim pairs (not soft-floor=2).
+    pool_rows = [row for _s, row in scored_rows if isinstance(row, dict)]
+    apply_claim_pair_retention(
+        selected,
+        pool_rows,
+        limit,
+        counts_topic=counts_topic,
+        counts_cat=counts_cat,
+        used_urls=used_urls,
+        url_fn=lambda r: str(r.get("url") or ""),
+        topic_fn=topic_key_for_row,
+        cat_fn=top50_category_key,
+        max_per_topic=max_per_topic,
+        macro_soft_floor=TOP50_MACRO_SOFT_FLOOR,
+        taiwan_soft_floor=TOP50_TAIWAN_SOFT_FLOOR,
+        macro_group_cap=TOP50_MACRO_GROUP_CAP,
+        categories=PAIR_RETENTION_CATEGORIES,
+    )
+
+    return selected[:limit]
+
+
+def diversify_intoni(scored_rows, limit=20, max_per_topic=None):
+    """
+    P2-084 intoNI selection: soft category floors + Macro/Taiwan protection.
+    Cap stays at caller limit (20). Empty floors stay empty. No promotion changes.
+    """
+    limit = max(0, int(limit))
+    max_per_topic = MAX_PER_TOPIC_INTO_NI if max_per_topic is None else max(1, int(max_per_topic))
+    scored_rows = list(scored_rows or [])
+    if not scored_rows or limit <= 0:
+        return []
+
+    best_score = max(int(s or 0) for s, _r in scored_rows) if scored_rows else 0
+    min_reserve_score = int(best_score * float(INTONI_RESERVE_MIN_SCORE_RATIO)) if best_score > 0 else 0
+
+    def _row_for_cat(row):
+        # News Objects use subject; Top50 rows use topicId — normalize for category key.
+        if row.get("topicId"):
+            return row
+        return {
+            "topicId": row.get("subject") or "other",
+            "title": row.get("title"),
+            "snippet": row.get("summary") or row.get("snippet"),
+            "summary": row.get("summary"),
+            "url": row.get("url") or row.get("id"),
+            "subject": row.get("subject"),
+        }
+
+    by_cat = defaultdict(list)
+    for score, row in scored_rows:
+        if not isinstance(row, dict):
+            continue
+        cat = top50_category_key(_row_for_cat(row))
+        by_cat[cat].append((int(score or 0), row))
+
+    selected = []
+    counts_topic = Counter()
+    counts_cat = Counter()
+    used_urls = set()
+
+    def _url(row):
+        return str(row.get("url") or row.get("id") or "")
+
+    def _topic(row):
+        return str(row.get("subject") or row.get("topicId") or "other").strip() or "other"
+
+    def _cat(row):
+        return top50_category_key(_row_for_cat(row))
+
+    def _can_add(row):
+        topic = _topic(row)
+        if counts_topic[topic] >= max_per_topic:
+            return False
+        if _cat(row) == "global_macro" and counts_cat["global_macro"] >= INTONI_MACRO_GROUP_CAP:
+            return False
+        return True
+
+    def _add(row):
+        url = _url(row)
+        if not url or url in used_urls:
+            return False
+        if not _can_add(row):
+            return False
+        selected.append(row)
+        used_urls.add(url)
+        counts_topic[_topic(row)] += 1
+        counts_cat[_cat(row)] += 1
+        return True
+
+    def _take_from_category(cat, n, *, require_min_score=False):
+        taken = 0
+        for score, row in by_cat.get(cat, []):
+            if len(selected) >= limit or taken >= n:
+                break
+            if require_min_score and int(score or 0) < min_reserve_score:
+                continue
+            if _add(row):
+                taken += 1
+        return taken
+
+    # Phase 1 — Macro soft floor first (protect high-importance CB/Macro).
+    _take_from_category("global_macro", int(INTONI_MACRO_SOFT_FLOOR), require_min_score=False)
+
+    # Phase 2a — P2-100 Taiwan theme reserves first (flows / exports / market-move).
+    by_tw_theme = defaultdict(list)
+    for score, row in by_cat.get("taiwan", []):
+        theme = taiwan_theme_key(_row_for_cat(row))
+        if theme:
+            by_tw_theme[theme].append((score, row))
+    for theme, n in INTONI_TAIWAN_THEME_RESERVES:
+        taken = 0
+        for score, row in by_tw_theme.get(theme, []):
+            if len(selected) >= limit or taken >= int(n):
+                break
+            if _add(row):
+                taken += 1
+
+    # Phase 2b — remaining Taiwan soft floor (other taiwan_* topics).
+    taiwan_have = int(counts_cat.get("taiwan") or 0)
+    _take_from_category(
+        "taiwan",
+        max(0, int(INTONI_TAIWAN_SOFT_FLOOR) - taiwan_have),
+        require_min_score=False,
+    )
+
+    # Phase 3 — Global focus soft floors (skip if score far below pool best).
+    for cat, n in INTONI_CATEGORY_RESERVES:
+        _take_from_category(cat, int(n), require_min_score=True)
+
+    # Phase 4 — remaining seats by importance/quality score.
+    for _score, row in scored_rows:
+        if len(selected) >= limit:
+            break
+        if not isinstance(row, dict):
+            continue
+        _add(row)
+
+    # Phase 5 — if Macro floor missed (empty pool earlier), nothing to do; if Taiwan
+    # fell short because Phase 3/4 filled, backfill Taiwan by swapping non-floor Macro excess.
+    taiwan_need = max(0, int(INTONI_TAIWAN_SOFT_FLOOR) - int(counts_cat.get("taiwan") or 0))
+    if taiwan_need > 0 and by_cat.get("taiwan"):
+        for score, row in by_cat["taiwan"]:
+            if taiwan_need <= 0 or len(selected) >= limit and counts_cat.get("global_macro", 0) <= INTONI_MACRO_SOFT_FLOOR:
+                break
+            url = _url(row)
+            if not url or url in used_urls:
+                continue
+            if counts_topic[_topic(row)] >= max_per_topic:
+                continue
+            if len(selected) < limit:
+                if _add(row):
+                    taiwan_need -= 1
+                continue
+            # Swap Macro above soft floor only (never drop Macro below floor).
+            if int(counts_cat.get("global_macro") or 0) <= int(INTONI_MACRO_SOFT_FLOOR):
+                break
+            swap_idx = None
+            for i in range(len(selected) - 1, -1, -1):
+                if _cat(selected[i]) == "global_macro":
+                    # Keep at least INTONI_MACRO_SOFT_FLOOR macros.
+                    if int(counts_cat.get("global_macro") or 0) <= int(INTONI_MACRO_SOFT_FLOOR):
+                        break
+                    swap_idx = i
+                    break
+            if swap_idx is None:
+                break
+            dropped = selected.pop(swap_idx)
+            counts_topic[_topic(dropped)] = max(0, counts_topic[_topic(dropped)] - 1)
+            counts_cat[_cat(dropped)] = max(0, counts_cat[_cat(dropped)] - 1)
+            used_urls.discard(_url(dropped))
+            if _add(row):
+                taiwan_need -= 1
+            else:
+                selected.insert(swap_idx, dropped)
+                used_urls.add(_url(dropped))
+                counts_topic[_topic(dropped)] += 1
+                counts_cat[_cat(dropped)] += 1
+                break
+
+    # P2-087 — retain confirmed Oil/Geo claim pairs through intoNI (cap stays 20).
+    pool_rows = [row for _s, row in scored_rows if isinstance(row, dict)]
+    apply_claim_pair_retention(
+        selected,
+        pool_rows,
+        limit,
+        counts_topic=counts_topic,
+        counts_cat=counts_cat,
+        used_urls=used_urls,
+        url_fn=_url,
+        topic_fn=_topic,
+        cat_fn=_cat,
+        max_per_topic=max_per_topic,
+        macro_soft_floor=INTONI_MACRO_SOFT_FLOOR,
+        taiwan_soft_floor=INTONI_TAIWAN_SOFT_FLOOR,
+        macro_group_cap=INTONI_MACRO_GROUP_CAP,
+        categories=PAIR_RETENTION_CATEGORIES,
+    )
+
+    return selected[:limit]
+
+
+def diversify_by_topic(scored_rows, limit, max_per_topic, prefer_prefixes=None, min_prefer=0):
+    """
+    Score-ordered selection with soft per-topic caps (P2-074).
+    Does not raise global limit. If prefer_prefixes + min_prefer are set, backfill
+    preferred topics from deferred pool before filling remaining slots by score.
+    scored_rows: iterable of (score, row) already sorted best-first.
+    """
+    limit = max(0, int(limit))
+    max_per_topic = max(1, int(max_per_topic))
+    prefer_prefixes = tuple(prefer_prefixes or ())
+    min_prefer = max(0, int(min_prefer or 0))
+
+    selected = []
+    counts = {}
+    deferred = []
+
+    def _count(topic):
+        return int(counts.get(topic) or 0)
+
+    def _add(row):
+        topic = topic_key_for_row(row)
+        selected.append(row)
+        counts[topic] = _count(topic) + 1
+
+    for _score, row in scored_rows:
+        if not isinstance(row, dict):
+            continue
+        topic = topic_key_for_row(row)
+        if _count(topic) < max_per_topic:
+            _add(row)
+            if len(selected) >= limit:
+                break
+        else:
+            deferred.append(row)
+
+    def _is_prefer(row):
+        topic = topic_key_for_row(row)
+        return any(topic.startswith(p) for p in prefer_prefixes)
+
+    prefer_count = sum(1 for row in selected if _is_prefer(row))
+    if prefer_prefixes and prefer_count < min_prefer and len(selected) <= limit:
+        # Pull preferred rows from deferred (still respecting max_per_topic).
+        still = []
+        for row in deferred:
+            if len(selected) >= limit and prefer_count >= min_prefer:
+                still.append(row)
+                continue
+            if prefer_count < min_prefer and _is_prefer(row) and _count(topic_key_for_row(row)) < max_per_topic:
+                # Swap out lowest-priority non-prefer if at capacity.
+                if len(selected) >= limit:
+                    swap_idx = None
+                    for i in range(len(selected) - 1, -1, -1):
+                        if not _is_prefer(selected[i]):
+                            swap_idx = i
+                            break
+                    if swap_idx is None:
+                        still.append(row)
+                        continue
+                    dropped = selected.pop(swap_idx)
+                    dropped_topic = topic_key_for_row(dropped)
+                    counts[dropped_topic] = max(0, _count(dropped_topic) - 1)
+                    still.append(dropped)
+                _add(row)
+                prefer_count += 1
+            else:
+                still.append(row)
+        deferred = still
+
+    if len(selected) < limit:
+        for row in deferred:
+            if len(selected) >= limit:
+                break
+            topic = topic_key_for_row(row)
+            # P2-074: keep soft cap on fill — do not let one topic reclaim the window.
+            if _count(topic) >= max_per_topic:
+                continue
+            _add(row)
+
+    return selected[:limit]
+
+
 def is_fixed_source_url(url):
     host = (urlparse(url).hostname or "").lower()
     if host.startswith("www."):
@@ -339,6 +1407,11 @@ def age_days(published_iso, now=None):
 
 
 def prefilter_score(row, now=None):
+    """
+    Rank candidates for Top50. P2-061 preservation bonuses prefer novel / upcoming /
+    Taiwan / high-importance topics without bypassing freshness or dedup filters.
+    Cap size unchanged (MAX_CANDIDATES).
+    """
     topic = row.get("topicId") or "other"
     weight = TOPIC_WEIGHT.get(topic, 2)
     age = age_days(row.get("publishedTime"), now=now)
@@ -355,7 +1428,76 @@ def prefilter_score(row, now=None):
     else:
         fresh = 0
     upcoming_bonus = 2 if row.get("timeWindow") in ("upcoming", "scheduled", "this week") else 0
-    return weight * 10 + fresh * 3 + upcoming_bonus
+    preserve = preservation_bonus(row)
+    return weight * 10 + fresh * 3 + upcoming_bonus + preserve
+
+
+def preservation_bonus(row):
+    """Minimal candidate-preservation signal for Top50 ranking (does not raise caps)."""
+    title = str(row.get("title") or "")
+    snippet = str(row.get("snippet") or "")
+    hay = f"{title} {snippet}".lower()
+    topic = str(row.get("topicId") or "")
+    bonus = 0
+    # Upcoming / scheduled windows already get a small window bonus; reinforce content cues.
+    if row.get("timeWindow") in ("upcoming", "scheduled"):
+        bonus += 3
+    if any(k in hay for k in ("scheduled", "upcoming", "next week", "this week", "rate decision", "fomc", "法說會")):
+        bonus += 2
+    # Taiwan-specific importance
+    if topic.startswith("taiwan_") or any(k in hay for k in ("taiwan", "taiex", "台股", "外資", "台積電", "tsmc")):
+        bonus += 3
+    # P2-100: prefer market-information Taiwan themes over generic color when scores tie.
+    if topic in TAIWAN_THEME_FLOWS or topic in TAIWAN_THEME_EXPORTS or topic in TAIWAN_THEME_MARKET_MOVE:
+        bonus += 3
+    # High-importance macro topics
+    if topic in ("central_banks", "inflation", "employment", "taiwan_institutional_flows", "taiwan_semiconductor"):
+        bonus += 2
+    # Official/discovery cross-reference cues in snippet titles
+    if any(k in hay for k in ("federal reserve", "fomc", "bls", "eia", "fsc", "金管會", "twse", "證交所", "boj", "ecb")):
+        bonus += 2
+    # Prefer concrete event language over generic market color
+    if any(k in hay for k in ("raises", "cuts", "hikes", "holds", "acquires", "earnings", "guidance", "orders", "升息", "降息", "財報")):
+        bonus += 2
+    # P2-108: geopolitics high-importance (summit / trade talks / US-China get strong
+    # boost; tariff/sanctions-only get mild boost). Selection ranking only.
+    geo_prio = geo_seed_priority({"title": title, "snippet": snippet, "topicId": topic})
+    if topic in ("geopolitics", "geopolitics_confirm") or geo_prio:
+        if geo_prio >= 3:
+            bonus += 6
+        elif geo_prio > 0:
+            bonus += 2
+    return bonus
+
+
+def rank_discovery_for_ni(news_list, limit=20, now=None):
+    """
+    Rank already-normalized Discovery News Objects for controlled NI intake.
+    P2-074/P2-084: soft category diversity so Taiwan+Macro cannot consume the full intoNI window.
+    Cap remains caller limit (20). Does not change promotion / evidence rules.
+    """
+    now = now or datetime.now(timezone.utc)
+    scored = []
+    for row in news_list or []:
+        if not isinstance(row, dict):
+            continue
+        # Drop recommendation-advice spam even if it slipped into normalized store.
+        if is_recommendation_spam(row.get("title"), row.get("summary") or row.get("snippet")):
+            continue
+        proxy = {
+            "topicId": row.get("subject") or "other",
+            "publishedTime": row.get("publishedTime") or row.get("published"),
+            "timeWindow": row.get("timeWindow"),
+            "title": row.get("title"),
+            "snippet": row.get("summary") or row.get("snippet"),
+        }
+        scored.append((prefilter_score(proxy, now=now), row))
+    scored.sort(key=lambda pair: (-int(pair[0]), str(pair[1].get("publishedTime") or ""), str(pair[1].get("url") or "")))
+    return diversify_intoni(
+        scored,
+        limit=limit,
+        max_per_topic=MAX_PER_TOPIC_INTO_NI,
+    )
 
 
 def local_name(tag):
@@ -564,6 +1706,9 @@ def filter_candidates(raw_rows, seen_by_url=None, now=None):
         if is_low_value(title, snippet):
             rejected.append({"reason": "low_value", "title": title})
             continue
+        if is_recommendation_spam(title, snippet):
+            rejected.append({"reason": "recommendation_spam", "title": title})
+            continue
         if is_fixed_source_url(url):
             rejected.append({"reason": "fixed_source_duplicate", "url": url})
             continue
@@ -589,9 +1734,17 @@ def filter_candidates(raw_rows, seen_by_url=None, now=None):
             seen_titles.add(fingerprint)
 
     kept.sort(key=lambda row: (-int(row.get("_score") or 0), row.get("publishedTime") or "", row.get("url") or ""))
-    selected = kept[:MAX_CANDIDATES]
-    for row in kept[MAX_CANDIDATES:]:
-        rejected.append({"reason": "prefilter_cap", "title": row.get("title"), "url": row.get("url")})
+    scored_pairs = [(int(row.get("_score") or 0), row) for row in kept]
+    # P2-083: Top50 uses category diversity; intoNI still uses diversify_by_topic.
+    selected = diversify_top50(
+        scored_pairs,
+        limit=MAX_CANDIDATES,
+        max_per_topic=MAX_PER_TOPIC_TOP50,
+    )
+    selected_urls = {str(r.get("url") or "") for r in selected}
+    for row in kept:
+        if str(row.get("url") or "") not in selected_urls:
+            rejected.append({"reason": "prefilter_cap", "title": row.get("title"), "url": row.get("url")})
     for row in selected:
         row.pop("_score", None)
     return selected, rejected

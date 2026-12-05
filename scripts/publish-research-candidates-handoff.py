@@ -2,11 +2,33 @@
 # Thin plumbing: merge integrate output into data/research-candidates-handoff.json.
 # Opt-in only. Does not write candidate-gate ledger, Queue, Cards, Brief, or Decisions.
 # Identity: eventRef / eventId / news id|url. No fuzzy title matching. No new DB.
+# P2-MB-F01 Step 2A: stamp verifiable handoffAsOf from news/events timestamps.
+import importlib.util
 import json
 import os
 import sys
 
 HANDOFF_KEYS = ("news", "events", "links", "evaluations", "researchCandidates")
+
+
+def _stamp_handoff_as_of(merged):
+    """Additive handoffAsOf from content timestamps. Fail-soft if helper unavailable."""
+    try:
+        path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "morning-brief-handoff-freshness.py",
+        )
+        spec = importlib.util.spec_from_file_location(
+            "morning_brief_handoff_freshness", path
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        as_of = mod.compute_handoff_as_of(merged)
+        if as_of:
+            merged["handoffAsOf"] = as_of
+        return as_of
+    except Exception:
+        return None
 
 
 def fail(message, code=2):
@@ -176,6 +198,8 @@ def publish_handoff(payload, handoff_path, replace=False):
             fail("duplicate researchCandidates eventRef after merge: " + key)
         seen.add(key)
 
+    handoff_as_of = _stamp_handoff_as_of(merged)
+
     directory = os.path.dirname(os.path.abspath(handoff_path))
     if directory and not os.path.isdir(directory):
         os.makedirs(directory, exist_ok=True)
@@ -188,6 +212,7 @@ def publish_handoff(payload, handoff_path, replace=False):
         "handoffPath": handoff_path.replace("\\", "/"),
         "candidateCount": len(merged["researchCandidates"]),
         "publishedEventRefs": [candidate_identity(item) for item in incoming["researchCandidates"]],
+        "handoffAsOf": handoff_as_of,
     }
 
 

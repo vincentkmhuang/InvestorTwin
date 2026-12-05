@@ -4,8 +4,9 @@ Update-KnowledgeIndex -RootPath $root | Out-Null
 Write-Output 'Knowledge index generated.'
 $port = 8765
 $myPid = $PID
+$myParentPid = (Get-CimInstance Win32_Process -Filter "ProcessId=$myPid" -ErrorAction SilentlyContinue).ParentProcessId
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.ProcessId -ne $myPid -and $_.CommandLine -like "*serve.ps1*" } |
+  Where-Object { $_.ProcessId -ne $myPid -and $_.ProcessId -ne $myParentPid -and $_.CommandLine -like "*serve.ps1*" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
 

@@ -102,9 +102,9 @@
       "label": "Web Discovery Daily",
       "type": "discovery",
       "official": false,
-      "enabled": false,
+      "enabled": true,
       "adapter": "collect-web-discovery.py",
-      "notes": "P2-047 Daily Broad Financial News Discovery. Theme search → News Object v1 with provenance=discovery. Disabled by default in collect-news; run scripts/collect-web-discovery.py for daily Discovery."
+      "notes": "P2-067 First-Enable: Daily Discovery enabled. Wired in collect-news.py (rank_discovery_for_ni=20 + future-event-discovery). Fail-soft on Discovery errors."
     }
   ]
 }

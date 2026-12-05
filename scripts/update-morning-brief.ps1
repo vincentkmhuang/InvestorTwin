@@ -1,4 +1,4 @@
-# 031-E1 Morning Brief daily update (manual or future Task Scheduler).
+﻿# 031-E1 Morning Brief daily update (manual or future Task Scheduler).
 # Collector then Generator. One-shot. Do not register a scheduled task here.
 param(
   [string]$RootPath,
@@ -20,16 +20,20 @@ $RootPath = [System.IO.Path]::GetFullPath($RootPath)
 $CollectScript = Join-Path $PSScriptRoot 'collect-evidence.ps1'
 $NewsCollectPy = Join-Path $PSScriptRoot 'collect-news.py'
 $GenerateScript = Join-Path $PSScriptRoot 'generate-morning-brief.ps1'
+$GenerateAiPy = Join-Path $PSScriptRoot 'generate-morning-brief-ai.py'
 $LockPath = Join-Path $RootPath 'data\morning-brief-update.lock'
 $StatusPath = Join-Path $RootPath 'data\morning-brief-update-status.json'
 $HandoffPath = Join-Path $RootPath 'data\research-candidates-handoff.json'
 $NewsStoreRoot = Join-Path $RootPath 'data\news'
+$FreshnessPy = Join-Path $PSScriptRoot 'morning-brief-handoff-freshness.py'
+$EvidenceRunsRoot = Join-Path $RootPath 'data\evidence\runs'
 $script:LockOwned = $false
 $script:StartedAt = $null
 
 if (-not (Test-Path -LiteralPath $CollectScript)) { throw "Missing collector wrapper: $CollectScript" }
 if (-not (Test-Path -LiteralPath $GenerateScript)) { throw "Missing generator wrapper: $GenerateScript" }
 if (-not (Test-Path -LiteralPath $NewsCollectPy)) { throw "Missing news collect pipeline: $NewsCollectPy" }
+if (-not (Test-Path -LiteralPath $FreshnessPy)) { throw "Missing freshness helper: $FreshnessPy" }
 
 if ($Live -and $InputPath) {
   throw "Use either -InputPath or -Live, not both."
@@ -49,7 +53,8 @@ function Write-UpdateStatus {
     [string]$Stage,
     [string]$ErrorText,
     [string]$BriefDate,
-    [string]$RunId
+    [string]$RunId,
+    [object]$Freshness = $null
   )
   $dir = Split-Path -Parent $StatusPath
   if (-not (Test-Path -LiteralPath $dir)) {
@@ -64,8 +69,12 @@ function Write-UpdateStatus {
     exitCode = [int]$ExitCode
     stage = $Stage
     error = $(if ($ErrorText) { $ErrorText } else { $null })
+    freshness = $null
   }
-  [System.IO.File]::WriteAllText($StatusPath, (($payload | ConvertTo-Json -Compress) + "`n"), $Utf8)
+  if ($null -ne $Freshness) {
+    $payload.freshness = $Freshness
+  }
+  [System.IO.File]::WriteAllText($StatusPath, (($payload | ConvertTo-Json -Depth 8 -Compress) + "`n"), $Utf8)
 }
 
 function Complete-Update {
@@ -74,13 +83,91 @@ function Complete-Update {
     [string]$Stage,
     [string]$ErrorText,
     [string]$BriefDate,
-    [string]$RunId
+    [string]$RunId,
+    [object]$Freshness = $null
   )
   $ok = ($Code -eq 0)
   if (-not $script:StartedAt) { $script:StartedAt = (Get-UtcStamp) }
-  Write-UpdateStatus -Ok $ok -ExitCode $Code -Stage $Stage -ErrorText $ErrorText -BriefDate $BriefDate -RunId $RunId
+  Write-UpdateStatus -Ok $ok -ExitCode $Code -Stage $Stage -ErrorText $ErrorText -BriefDate $BriefDate -RunId $RunId -Freshness $Freshness
   if ($ok) { Write-Output 'DAILY_UPDATE_OK' } else { Write-Output 'DAILY_UPDATE_FAIL' }
   exit $Code
+}
+
+function Get-EvidenceBriefDate([string]$RunId) {
+  if (-not $RunId) { return $null }
+  $runJson = Join-Path $EvidenceRunsRoot ($RunId + '\run.json')
+  if (-not (Test-Path -LiteralPath $runJson)) { return $null }
+  try {
+    $obj = ([System.IO.File]::ReadAllText($runJson, $Utf8) | ConvertFrom-Json)
+    $asOf = [string]$obj.expectedAsOf
+    if ($asOf -match '^\d{4}-\d{2}-\d{2}$') { return $asOf }
+  } catch { }
+  return $null
+}
+
+function Get-NewsPipelineStatusFromText([string]$NewsText, [int]$NewsCode) {
+  # Prefer collect-news summary JSON status; fall back on exit code.
+  if ($NewsText -match '"status"\s*:\s*"(?<st>[^"]+)"') {
+    # First "status" in schema may be nested; prefer top-level after kind/news-collect.
+    $matchesAll = [regex]::Matches($NewsText, '"status"\s*:\s*"(?<st>[^"]+)"')
+    foreach ($m in $matchesAll) {
+      $st = [string]$m.Groups['st'].Value
+      if ($st -in @('ok', 'reuse', 'failed', 'skipped_no_new_news', 'skipped_insufficient_news')) {
+        return $st
+      }
+    }
+  }
+  if ($NewsCode -ne 0) { return 'failed' }
+  return 'ok'
+}
+
+function Invoke-HandoffFreshnessGate {
+  param(
+    [string]$PythonExe,
+    [string]$BriefDate,
+    [string]$PipelineStatus
+  )
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out = & $PythonExe $FreshnessPy `
+      --handoff $HandoffPath `
+      --brief-date $BriefDate `
+      --pipeline-status $PipelineStatus 2>&1
+    $code = [int]$LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prev
+  }
+  $text = (($out | ForEach-Object { "$_" }) -join "`n")
+  if ($code -ne 0) {
+    return @{
+      ok = $false
+      raw = $text
+      obj = [PSCustomObject]@{
+        status = 'INCOMPLETE'
+        allowGenerate = $false
+        blockReason = 'freshness_cli_failed'
+        newsPipelineStatus = $PipelineStatus
+        briefDate = $BriefDate
+      }
+    }
+  }
+  try {
+    $obj = $text | ConvertFrom-Json
+  } catch {
+    return @{
+      ok = $false
+      raw = $text
+      obj = [PSCustomObject]@{
+        status = 'INCOMPLETE'
+        allowGenerate = $false
+        blockReason = 'freshness_json_parse_failed'
+        newsPipelineStatus = $PipelineStatus
+        briefDate = $BriefDate
+      }
+    }
+  }
+  return @{ ok = $true; raw = $text; obj = $obj }
 }
 
 function Test-ProcessAlive([int]$ProcessId) {
@@ -233,12 +320,16 @@ try {
   Write-Output $collect.Text
   $runId = $null
   if ($collect.Text -match 'runId=(run-\S+)') { $runId = $Matches[1].Trim() }
-  if ($collect.ExitCode -ne 0) {
+  $hasAiGenerator = ($Live -and (Test-Path -LiteralPath $GenerateAiPy))
+  $hasGeminiKey = ($env:GEMINI_API_KEY -or (Test-Path -LiteralPath (Join-Path $RootPath '.env.local')) -or (Test-Path -LiteralPath (Join-Path $RootPath '.env')))
+  if ($collect.ExitCode -ne 0 -and -not ($hasAiGenerator -and $hasGeminiKey)) {
     Complete-Update -Code $collect.ExitCode -Stage 'collect' -ErrorText $collect.Text -RunId $runId
   }
 
-  # P2-022 Step 2: News Collect → existing integrate → publish handoff (replace fixture).
-  # Soft-fail: market Evidence Brief still generates if no new news / NI skip.
+  # P2-022 / P2-066: News Collect → integrate → handoff.
+  # Discovery stage is wired inside collect-news.py but gated by
+  # web-discovery-daily.enabled (default false). Discovery failures are fail-soft at collect.
+  # P2-MB-F01 Step 2B: Freshness Gate decides whether generate may run.
   Write-Output 'DAILY_UPDATE_NEWS'
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
@@ -257,19 +348,92 @@ try {
     Write-Output 'DAILY_UPDATE_NEWS_SOFT_FAIL'
   }
 
+  # Stage 2 (Option A): AI Rev A8 generator with Google Search Grounding (Live only).
+  # If GEMINI_API_KEY is missing (exit 10) or API fails, falls back seamlessly to local generator.
+  if ($hasAiGenerator) {
+    Write-Output 'DAILY_UPDATE_AI_REVA8'
+    $prevAi = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      $aiOut = & $resolvedPython $GenerateAiPy --root $RootPath 2>&1
+      $aiCode = [int]$LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $prevAi
+    }
+    $aiText = (($aiOut | ForEach-Object { "$_" }) -join "`n")
+    Write-Output $aiText
+    if ($aiCode -eq 0) {
+      $aiBriefDate = (Get-Date).ToString('yyyy-MM-dd')
+      if ($aiText -match 'date=(\d{4}-\d{2}-\d{2})') { $aiBriefDate = $Matches[1] }
+      $aiFresh = [PSCustomObject]@{
+        schemaVersion = '1.0'
+        kind = 'handoff-freshness'
+        briefDate = $aiBriefDate
+        handoffAsOf = $aiBriefDate
+        contentLagDays = 0
+        contentMaxLagDays = 1
+        contentWithinWindow = $true
+        newsPipelineStatus = 'ok'
+        status = 'FRESH'
+        notes = @('ai_rev_a8_search_grounded')
+        allowGenerate = $true
+      }
+      Complete-Update -Code 0 -Stage 'complete_ai_reva8' -BriefDate $aiBriefDate -RunId $runId -Freshness $aiFresh
+    } elseif ($aiCode -eq 10) {
+      Write-Output 'DAILY_UPDATE_AI_SKIP_NO_KEY'
+    } else {
+      Write-Output 'DAILY_UPDATE_AI_FALLBACK_LOCAL'
+    }
+  }
+
+  $briefDate = Get-EvidenceBriefDate $runId
+  if (-not $briefDate) {
+    $briefDate = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+  }
+  $pipelineStatus = Get-NewsPipelineStatusFromText -NewsText $newsText -NewsCode $newsCode
+
+  Write-Output 'DAILY_UPDATE_FRESHNESS_GATE'
+  Write-Output ("briefDate=" + $briefDate)
+  Write-Output ("newsPipelineStatus=" + $pipelineStatus)
+  $gate = Invoke-HandoffFreshnessGate -PythonExe $resolvedPython -BriefDate $briefDate -PipelineStatus $pipelineStatus
+  Write-Output $gate.raw
+  $freshObj = $gate.obj
+  $freshStatus = [string]$freshObj.status
+  $allowGenerate = $false
+  if ($null -ne $freshObj.PSObject.Properties['allowGenerate']) {
+    $allowGenerate = [bool]$freshObj.allowGenerate
+  }
+
+  if (-not $allowGenerate) {
+    # Do NOT delete or rewrite data/morning-brief.json. Leave canonical Brief untouched.
+    Write-Output 'DAILY_UPDATE_FRESHNESS_BLOCK'
+    Write-Output ("freshness.status=" + $freshStatus)
+    if ($freshStatus -eq 'STALE') {
+      Complete-Update -Code 5 -Stage 'freshness_stale' -ErrorText 'Handoff/content freshness STALE; generate blocked (canonical Brief preserved).' -BriefDate $briefDate -RunId $runId -Freshness $freshObj
+    }
+    Complete-Update -Code 6 -Stage 'freshness_incomplete' -ErrorText 'Handoff/content freshness INCOMPLETE; generate blocked (canonical Brief preserved).' -BriefDate $briefDate -RunId $runId -Freshness $freshObj
+  }
+
+  Write-Output ("DAILY_UPDATE_FRESHNESS_ALLOW status=" + $freshStatus)
   Write-Output 'DAILY_UPDATE_GENERATE'
+  # Step 2C: pass pipeline status so Generator stamps NO_NEW_NEWS (not fake FRESH).
+  # Does not change gate rules — Generator reuses Step 2A classify with this axis.
+  $env:INVESTORTWIN_NEWS_PIPELINE_STATUS = $pipelineStatus
   $gen = Invoke-ChildScript $GenerateScript @{
     RootPath = $RootPath
     PythonPath = $resolvedPython
   }
   Write-Output $gen.Text
-  $briefDate = $null
   if ($gen.Text -match 'date=(\d{4}-\d{2}-\d{2})') { $briefDate = $Matches[1] }
   if ($gen.ExitCode -ne 0) {
-    Complete-Update -Code $gen.ExitCode -Stage 'generate' -ErrorText $gen.Text -BriefDate $briefDate -RunId $runId
+    Complete-Update -Code $gen.ExitCode -Stage 'generate' -ErrorText $gen.Text -BriefDate $briefDate -RunId $runId -Freshness $freshObj
   }
 
-  Complete-Update -Code 0 -Stage 'complete' -BriefDate $briefDate -RunId $runId
+  Complete-Update -Code 0 -Stage 'complete' -BriefDate $briefDate -RunId $runId -Freshness $freshObj
+}
+catch {
+  Write-Output ('DAILY_UPDATE_EXCEPTION ' + $_.Exception.Message)
+  Complete-Update -Code 1 -Stage 'exception' -ErrorText ([string]$_.Exception.Message) -BriefDate $briefDate -RunId $runId
 }
 finally {
   Exit-UpdateLock

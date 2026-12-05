@@ -90,6 +90,8 @@ TAIWAN_MARKERS = (
     "taiwan", "taiex", "twse", "tpex", "mops",
     "台股", "台灣", "臺灣", "台北", "臺北",
     "台積電", "三大法人", "外資",
+    # P2-073: English Discovery titles often say "foreign investors" without 外資.
+    "foreign investor", "foreign investors",
 )
 
 # Strong market-substance signals — not a casual "Taiwan" mention in global copy.
@@ -99,6 +101,49 @@ TAIWAN_MARKET_SUBSTANCE = (
     "twse.com.tw", "tpex.org.tw", "fsc.gov.tw",
     "openapi.twse.com.tw", "證交所", "金管會",
     "taiwan / institutional", "institutional flow",
+    # P2-073: English Discovery flow / export / AI-supply / earnings substance.
+    "foreign investor", "foreign investors",
+    "foreign buying", "foreign selling",
+    "export orders", "export growth", "trade surplus", "出口訂單",
+    "ai server", "ai servers", "ai伺服器", "供應鏈",
+    "monthly revenue", "營收", "法說", "財報",
+)
+
+# P2-091: Taiwan Brief priority themes (market importance — not MOPS fill volume).
+# Higher weight = rank first within the existing section cap. Does not change evidence gates.
+TAIWAN_BRIEF_PRIORITY_THEMES = (
+    (("三大法人", "外資", "foreign investor", "foreign investors",
+      "foreign buying", "foreign selling", "institutional flow",
+      "taiwan / institutional"), 5),
+    (("taiex", "台股", "加權"), 4),
+    (("台積電", "tsmc", "semiconductor", "cowos", "晶圓",
+      "ai server", "ai servers", "ai伺服器", "供應鏈"), 4),
+    (("export orders", "export growth", "trade surplus", "出口訂單", "出口"), 3),
+    (("monthly revenue", "營收", "法說", "財報", "guidance", "earnings"), 3),
+)
+
+# P2-091: administrative MOPS / Other filings that must not pad Taiwan Brief to 3–5.
+TAIWAN_ADMIN_FILING_MARKERS = (
+    "corporate-filing",
+    "更名",
+    "面額",
+    "函辦理",
+    "名稱由",
+    "股票面額",
+    "公告期間",
+    "par value",
+    "name change",
+)
+
+# P2-064: Global CB / macro identity stays Global even when a news row
+# mentions Taiwan market impact (relevance ≠ region).
+_GLOBAL_MACRO_INSTITUTION_RE = re.compile(
+    r"(federal[\s-]?reserve|\bfomc\b|"
+    r"bank of japan|\bboj\b|"
+    r"european central bank|\becb\b|"
+    r"bank of england|\bboe\b|"
+    r"(^|[/,])(boj|ecb|boe|fomc|federal-reserve)([/,]|$))",
+    re.I,
 )
 
 
@@ -139,6 +184,11 @@ def has_taiwan_marker(blob):
 def has_taiwan_market_substance(blob):
     text = str(blob or "").lower()
     return any(token in text for token in TAIWAN_MARKET_SUBSTANCE)
+
+
+def has_global_macro_institution(blob):
+    """True when event identity names Fed / BOJ / ECB / BoE (P2-064)."""
+    return bool(_GLOBAL_MACRO_INSTITUTION_RE.search(str(blob or "")))
 
 
 def relevance_ok(value):
@@ -220,7 +270,12 @@ def is_significant_taiwan_market_event(packet):
     if not has_taiwan_market_substance(blob):
         return False
     if packet.get("discoveryOnly") is True:
-        return False
+        # P2-058: discoveryOnly meaning unchanged; Market elevation needs corroborated/verified.
+        conf = str(packet.get("evidenceConfidence") or "").strip()
+        if conf == "mixed_or_official":
+            conf = "verified"
+        if conf not in ("corroborated", "verified"):
+            return False
     event_type = str(packet.get("eventType") or "").strip()
     if event_type in ("Other", "Industry", "") or event_type.startswith("Taiwan") or event_type.startswith("Company") or event_type.startswith("AI") or event_type.startswith("Semiconductor"):
         return True
@@ -607,6 +662,72 @@ def load_handoff_payload(root):
     return raw if isinstance(raw, dict) else None
 
 
+def _load_handoff_freshness_mod():
+    """Reuse P2-MB-F01 Step 2A module — do not reimplement freshness rules."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "morning-brief-handoff-freshness.py")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("morning_brief_handoff_freshness", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def resolve_handoff_freshness(root, brief_date, pipeline_status=None):
+    """
+    Reuse Step 2A classify_handoff_freshness.
+    pipeline_status: prefer caller/env; default 'ok' (content lag still drives STALE).
+    """
+    mod = _load_handoff_freshness_mod()
+    handoff = load_handoff_payload(root) or {"news": [], "events": []}
+    status = pipeline_status
+    if not status:
+        status = (os.environ.get("INVESTORTWIN_NEWS_PIPELINE_STATUS") or "").strip() or "ok"
+    result = mod.classify_handoff_freshness(brief_date, handoff, status)
+    # Canonical shape for morning-brief.json
+    return {
+        "status": result.get("status"),
+        "briefDate": result.get("briefDate") or brief_date,
+        "evidenceAsOf": brief_date,
+        "handoffAsOf": result.get("handoffAsOf"),
+        "contentLagDays": result.get("contentLagDays"),
+        "contentMaxLagDays": result.get("contentMaxLagDays"),
+        "newsPipelineStatus": result.get("newsPipelineStatus") or status,
+        "notes": list(result.get("notes") or []),
+    }
+
+
+def classify_brief_event_class(age_days, brief_date=None):
+    """
+    P2-MB-F01: today | recent | background.
+    MAX_BRIEF_EVENT_AGE_DAYS is eligibility only (already applied upstream).
+    Today window = HANDOFF_CONTENT_MAX_LAG_DAYS from Step 2A (not age<=7).
+    """
+    try:
+        age = int(age_days)
+    except (TypeError, ValueError):
+        return "background"
+    try:
+        mod = _load_handoff_freshness_mod()
+        today_max = int(mod.HANDOFF_CONTENT_MAX_LAG_DAYS)
+    except Exception:
+        today_max = 1
+    if age <= today_max:
+        return "today"
+    if age <= MAX_BRIEF_EVENT_AGE_DAYS:
+        return "recent"
+    return "background"
+
+
+def filter_packets_by_event_class(packets, allowed):
+    allowed_set = set(allowed)
+    out = []
+    for packet in packets or []:
+        cls = packet.get("eventClass") or classify_brief_event_class(packet.get("ageDays"))
+        if cls in allowed_set:
+            out.append(packet)
+    return out
+
+
 def _first_fact_claim(evaluation):
     impact = evaluation.get("impact") if isinstance(evaluation, dict) else None
     status = impact.get("evidenceStatus") if isinstance(impact, dict) else None
@@ -657,7 +778,10 @@ def _claim_texts(rows):
 
 
 def _event_region(event, news_rows, source):
-    """P2-053: Taiwan region from subject/title/source/url markers — not eventType alone."""
+    """
+    P2-053/P2-064: Taiwan region from event identity markers — not eventType alone.
+    News-row Taiwan impact on a Global CB event must not flip region to Taiwan.
+    """
     packet = {
         "eventId": event.get("eventId") if isinstance(event, dict) else "",
         "subject": event.get("subject") if isinstance(event, dict) else "",
@@ -666,8 +790,20 @@ def _event_region(event, news_rows, source):
         "source": source,
         "url": "",
     }
-    blob = taiwan_identity_blob(packet, extra_rows=news_rows)
-    if has_taiwan_marker(blob):
+    identity_blob = taiwan_identity_blob(packet, extra_rows=None)
+    full_blob = taiwan_identity_blob(packet, extra_rows=news_rows)
+
+    # P2-064: Fed / BOJ / ECB / BoE identity stays Global.
+    if has_global_macro_institution(identity_blob):
+        return "global"
+
+    # Taiwan on event identity (subject / eventId / type) → Taiwan.
+    if has_taiwan_marker(identity_blob):
+        return "taiwan"
+
+    # Misclassified TW market events: news-row marker only with real TW substance.
+    # Casual "Taiwan stocks react" lines on global stories stay Global.
+    if has_taiwan_marker(full_blob) and has_taiwan_market_substance(full_blob):
         return "taiwan"
     return "global"
 
@@ -716,24 +852,38 @@ def _collect_event_packets(root, brief_date):
             continue
         relevance = str(evaluation.get("relevance") or "").strip()
 
-        # P2-048: Discovery-only unverified events must not enter Morning Brief sections.
-        if evaluation.get("discoveryOnly") is True:
-            continue
-        if str(evaluation.get("evidenceConfidence") or "").strip() == "unverified":
-            # Extra guard when discoveryOnly flag missing on older handoff rows.
-            news_refs = event.get("newsRefs") or []
-            discovery_hits = 0
-            official_hits = 0
-            for ref in news_refs:
-                item = news_by_id.get(str(ref).strip())
-                if not isinstance(item, dict):
-                    continue
-                if str(item.get("provenance") or "").strip() == "discovery":
-                    discovery_hits += 1
+        # P2-058: Market Brief requires corroborated|verified.
+        # discoveryOnly is NOT relaxed — unverified discovery-only still blocked.
+        # Legacy rows: missing evidenceConfidence + not discoveryOnly → treat as verified
+        # (pre-P2-058 official/fixed handoffs). mixed_or_official → verified.
+        conf_raw = evaluation.get("evidenceConfidence")
+        conf = str(conf_raw or "").strip()
+        if conf == "mixed_or_official":
+            conf = "verified"
+        if not conf:
+            if evaluation.get("discoveryOnly") is True:
+                conf = "unverified"
+            else:
+                # Infer from news refs when flag/confidence absent on older handoffs.
+                news_refs = event.get("newsRefs") or []
+                discovery_hits = 0
+                official_hits = 0
+                for ref in news_refs:
+                    item = news_by_id.get(str(ref).strip())
+                    if not isinstance(item, dict):
+                        continue
+                    if str(item.get("provenance") or "").strip() == "discovery" or str(
+                        item.get("sourceId") or ""
+                    ).strip() == "web-discovery-daily":
+                        discovery_hits += 1
+                    else:
+                        official_hits += 1
+                if discovery_hits and not official_hits:
+                    conf = "unverified"
                 else:
-                    official_hits += 1
-            if discovery_hits and not official_hits:
-                continue
+                    conf = "verified"
+        if conf not in ("corroborated", "verified"):
+            continue
 
         news_rows = []
         for ref in event.get("newsRefs") or []:
@@ -786,17 +936,35 @@ def _collect_event_packets(root, brief_date):
         published_time = ""
         news_title = ""
         news_summary = ""
+        source_labels = []
         if news_rows:
-            url = str(news_rows[0].get("url") or "").strip()
-            published_time = str(news_rows[0].get("publishedTime") or "").strip()
-            news_title = str(news_rows[0].get("title") or "").strip()
-            news_summary = str(news_rows[0].get("summary") or "").strip()
+            # Official / fixed source priority for display identity.
+            preferred = None
+            for row in news_rows:
+                prov = str(row.get("provenance") or "").strip()
+                sid = str(row.get("sourceId") or "").strip()
+                if prov != "discovery" and sid != "web-discovery-daily":
+                    preferred = row
+                    break
+            chosen = preferred or news_rows[0]
+            url = str(chosen.get("url") or "").strip()
+            published_time = str(chosen.get("publishedTime") or "").strip()
+            news_title = str(chosen.get("title") or "").strip()
+            news_summary = str(chosen.get("summary") or "").strip()
+            if preferred is not None:
+                source = str(preferred.get("source") or source).strip() or source
+            for row in news_rows:
+                label = str(row.get("source") or "").strip()
+                if label and label not in source_labels:
+                    source_labels.append(label)
 
         # Candidate eligibility is intentionally ignored — Event ≠ Candidate.
+        # P2-MB-F01: eventClass from age vs content window (not MAX_BRIEF_EVENT_AGE_DAYS).
         packets.append({
             "eventId": event_ref,
             "when": when,
             "ageDays": age,
+            "eventClass": classify_brief_event_class(age, brief_date),
             "subject": subject,
             "what": what,
             "eventType": event_type,
@@ -808,11 +976,14 @@ def _collect_event_packets(root, brief_date):
             "newsTitle": news_title or None,
             "newsSummary": news_summary or None,
             "source": source,
+            "sourceLabels": source_labels[:6],
             "url": url or None,
             "publishedTime": published_time or None,
             "region": _event_region(event, news_rows, source),
             "impact": evaluation.get("impact") if isinstance(evaluation.get("impact"), dict) else {},
             "factClaims": _claim_texts(what_changed.get("FACT")),
+            "discoveryOnly": bool(evaluation.get("discoveryOnly") is True),
+            "evidenceConfidence": conf,
         })
     return packets
 
@@ -826,18 +997,47 @@ def collect_market_section_events(root, brief_date, region=None):
         if region is not None and packet.get("region") != region:
             continue
         packets.append(packet)
-    packets.sort(key=_executive_sort_key)
+    # P2-091: Taiwan Brief — drop low-value admin MOPS Other; do not pad to 3–5.
+    # Unverified discovery-only never reaches this list (_collect_event_packets gate).
+    if region == "taiwan":
+        packets = [p for p in packets if not is_low_value_taiwan_admin_filing(p)]
+        # P2-105: drop Corporate Action+UNKNOWN / opaque Who-What land filings.
+        packets = [p for p in packets if not is_low_information_taiwan_item(p)]
+        packets = [p for p in packets if not is_low_quality_other_market_item(p)]
+        packets.sort(key=_unified_market_importance_sort_key)
+        packets = _dedup_packets_by_event_id(packets)
+        return packets[:MAX_MARKET_SECTION_EVENTS]
+    if region == "global":
+        # P2-105: unified market-importance ranking + light topic diversity (post evidence gate).
+        packets = [p for p in packets if not is_low_quality_other_market_item(p)]
+        packets = [p for p in packets if not _is_corporate_action_unknown(p)]
+        packets.sort(key=_unified_market_importance_sort_key)
+        packets = _dedup_packets_by_event_id(packets)
+        return _apply_light_topic_diversity(packets, MAX_MARKET_SECTION_EVENTS)
+    packets = [p for p in packets if not is_low_quality_other_market_item(p)]
+    packets = [p for p in packets if not _is_corporate_action_unknown(p)]
+    packets.sort(key=_unified_market_importance_sort_key)
     packets = _dedup_packets_by_event_id(packets)
     return packets[:MAX_MARKET_SECTION_EVENTS]
 
 
 def collect_today_candidate_events(root, brief_date):
-    """Today personal-attention packets. Research-card relevance still filters here."""
-    packets = [
-        packet for packet in _collect_event_packets(root, brief_date)
-        if section_event_eligible(packet)
-        and int(packet.get("ageDays") or 999) <= ELEVATE_EVENT_MAX_AGE_DAYS
-    ]
+    """Today personal-attention packets. Research-card relevance still filters here.
+
+    P2-MB-F01 Step 2C: only today-class events may enter「今日值得注意」.
+    MAX_BRIEF_EVENT_AGE_DAYS / ELEVATE_EVENT_MAX_AGE_DAYS must not invent today.
+    """
+    packets = []
+    for packet in _collect_event_packets(root, brief_date):
+        # Today unchanged vs P2-048: discovery-only never enters Today layer.
+        if packet.get("discoveryOnly") is True:
+            continue
+        if not section_event_eligible(packet):
+            continue
+        cls = packet.get("eventClass") or classify_brief_event_class(packet.get("ageDays"), brief_date)
+        if cls != "today":
+            continue
+        packets.append(packet)
     packets.sort(key=lambda row: (
         -_event_rank_score(row),
         -int(row.get("importance") or 0),
@@ -850,10 +1050,13 @@ def collect_today_candidate_events(root, brief_date):
 
 def collect_evaluated_events(root, brief_date):
     """Backward-compatible Today/personal candidates (not Global/Taiwan market layer)."""
-    packets = [
-        packet for packet in _collect_event_packets(root, brief_date)
-        if section_event_eligible(packet)
-    ]
+    packets = []
+    for packet in _collect_event_packets(root, brief_date):
+        if packet.get("discoveryOnly") is True:
+            continue
+        if not section_event_eligible(packet):
+            continue
+        packets.append(packet)
     packets.sort(key=lambda row: (
         -_event_rank_score(row),
         -int(row.get("importance") or 0),
@@ -878,10 +1081,15 @@ def _dedup_packets_by_event_id(packets):
 
 
 def _executive_type_weight(packet):
+    """P2-097: macro / market-moving types outrank generic company noise."""
     event_type = str(packet.get("eventType") or "").strip()
     if is_significant_macro_rates_event(packet):
         return 3
-    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
+    if (
+        event_type.startswith("Macro /")
+        or event_type.startswith("AI /")
+        or event_type.startswith("Semiconductor /")
+    ):
         return 2
     return 1
 
@@ -899,7 +1107,7 @@ def _executive_significance_weight(packet):
 
 
 def _executive_sort_key(packet):
-    """Freshness, importance, event type, event significance — not research-card relevance."""
+    """Legacy Exec sort (P2-097). P2-105 market sections / Exec use _unified_market_importance_sort_key."""
     importance = int(packet.get("importance") or 0)
     age = int(packet.get("ageDays") if packet.get("ageDays") is not None else 99)
     return (
@@ -909,6 +1117,361 @@ def _executive_sort_key(packet):
         -_executive_significance_weight(packet),
         str(packet.get("eventId") or ""),
     )
+
+
+def _is_unknown_subject(packet):
+    subject = str(packet.get("subject") or "").strip().upper()
+    return (not subject) or subject == "UNKNOWN"
+
+
+def _is_corporate_action_unknown(packet):
+    """Corporate Action + UNKNOWN subject — must not dominate via raw importance=5."""
+    event_type = str(packet.get("eventType") or "").strip()
+    if event_type != "Corporate Action":
+        return False
+    return _is_unknown_subject(packet)
+
+
+def _market_topic_blob(packet):
+    return " ".join([
+        str(packet.get("eventType") or ""),
+        str(packet.get("subject") or ""),
+        str(packet.get("newsTitle") or ""),
+        str(packet.get("what") or ""),
+        str(packet.get("factTitle") or ""),
+        str(packet.get("eventId") or ""),
+        str(packet.get("source") or ""),
+    ]).lower()
+
+
+def _market_topic_bucket(packet):
+    """
+    P2-105 light topic labels for Global diversity only.
+    Not a hard quota; does not invent categories beyond existing event text.
+    """
+    blob = _market_topic_blob(packet)
+    event_type = str(packet.get("eventType") or "").strip().lower()
+    if (
+        "us-china" in blob
+        or ("trump" in blob and "xi" in blob)
+        or "geopolit" in blob
+        or "tariff" in blob
+        or "中美" in blob
+        or "川習" in blob
+    ):
+        return "us_china_geo"
+    if (
+        is_significant_macro_rates_event(packet)
+        or event_type.startswith("macro / rates")
+        or any(m in blob for m in ("fomc", "federal reserve", "聯準會", "殖利率", "fed "))
+    ):
+        return "rates_fed"
+    if any(m in blob for m in ("ecb", "boj", "boe", "central bank", "央行")):
+        return "central_banks"
+    if (
+        event_type.startswith("macro / oil")
+        or any(m in blob for m in ("oil", "wti", "brent", "crude", "原油", "石油", "能源"))
+    ):
+        return "oil_energy"
+    if (
+        event_type.startswith("ai /")
+        or event_type.startswith("semiconductor")
+        or any(m in blob for m in ("nvidia", "tsmc", "台積", "hbm", "ai server", "半導體", "輝達"))
+    ):
+        return "ai_semi"
+    if any(m in blob for m in ("s&p", "nasdaq", "dow", "spx", "美股", "wall street")):
+        return "us_market"
+    if (
+        event_type.startswith("taiwan / institutional")
+        or any(m in blob for m in ("外資", "三大法人", "foreign investor", "institutional flow"))
+    ):
+        return "taiwan_flows"
+    if event_type == "corporate action" or "major corporate" in blob:
+        return "major_corporate"
+    if event_type.startswith("macro /"):
+        return "macro_other"
+    return "other"
+
+
+def _market_scope_weight(packet):
+    """How broad the market impact is — not personal/research relevance."""
+    if _is_corporate_action_unknown(packet):
+        return 0
+    bucket = _market_topic_bucket(packet)
+    scope = {
+        "rates_fed": 6,
+        "us_china_geo": 6,
+        "central_banks": 5,
+        "oil_energy": 5,
+        "ai_semi": 5,
+        "us_market": 4,
+        "taiwan_flows": 4,
+        "macro_other": 4,
+        "major_corporate": 2,
+        "other": 1,
+    }.get(bucket, 1)
+    if is_significant_macro_rates_event(packet):
+        scope = max(scope, 6)
+    theme = _taiwan_brief_theme_weight(packet)
+    if theme >= 5:
+        scope = max(scope, 5)
+    elif theme >= 3:
+        scope = max(scope, 4)
+    return scope
+
+
+def _who_what_why_weight(packet):
+    """Scannable market-news completeness: Who / What / Why (0–3)."""
+    score = 0
+    if not _is_unknown_subject(packet):
+        score += 1
+    what = str(packet.get("newsTitle") or packet.get("what") or packet.get("factTitle") or "").strip()
+    if what and not _is_generic_what(what):
+        score += 1
+    why = str(packet.get("why") or "").strip()
+    if why:
+        score += 1
+    return score
+
+
+def _ranking_importance(packet):
+    """
+    Effective importance for unified ranking only.
+    Does not mutate packet / evaluation / evidenceConfidence.
+    Corporate Action + UNKNOWN must not keep raw importance=5 dominance.
+    """
+    try:
+        importance = int(packet.get("importance") or 0)
+    except (TypeError, ValueError):
+        importance = 0
+    if _is_corporate_action_unknown(packet):
+        return min(importance, 2)
+    return importance
+
+
+def _unified_market_importance_sort_key(packet):
+    """
+    P2-105: shared market-importance ranking for Global / Taiwan / Executive.
+    No Today / personal / research / position relevance.
+    """
+    conf = str(packet.get("evidenceConfidence") or "").strip()
+    if conf == "mixed_or_official":
+        conf = "verified"
+    conf_w = 2 if conf in ("corroborated", "verified") else 0
+    age = int(packet.get("ageDays") if packet.get("ageDays") is not None else 99)
+    return (
+        1 if _is_corporate_action_unknown(packet) else 0,
+        -_market_scope_weight(packet),
+        -conf_w,
+        1 if _is_unknown_subject(packet) else 0,
+        -_who_what_why_weight(packet),
+        -_ranking_importance(packet),
+        -_taiwan_brief_theme_weight(packet),
+        age,
+        -_executive_type_weight(packet),
+        -_executive_significance_weight(packet),
+        str(packet.get("eventId") or ""),
+    )
+
+
+def _apply_light_topic_diversity(packets, limit=None, max_per_topic=2):
+    """
+    P2-105 soft topic diversity after evidence gate + market ranking.
+    Never inserts a weaker packet ahead of a clearly stronger one solely for diversity:
+    only defer excess same-topic items when a near-importance alternative exists.
+    Does not lower evidence / promotion gates.
+    """
+    limit = MAX_MARKET_SECTION_EVENTS if limit is None else int(limit)
+    rows = list(packets or [])
+    if len(rows) <= limit:
+        return rows
+    selected = []
+    deferred = []
+    counts = {}
+    remaining = list(rows)
+    while remaining and len(selected) < limit:
+        packet = remaining.pop(0)
+        topic = _market_topic_bucket(packet)
+        used = int(counts.get(topic) or 0)
+        if used < max_per_topic:
+            selected.append(packet)
+            counts[topic] = used + 1
+            continue
+        alt = None
+        alt_idx = None
+        try:
+            base_imp = int(packet.get("importance") or 0)
+        except (TypeError, ValueError):
+            base_imp = 0
+        for idx, candidate in enumerate(remaining):
+            if _market_topic_bucket(candidate) == topic:
+                continue
+            try:
+                cand_imp = int(candidate.get("importance") or 0)
+            except (TypeError, ValueError):
+                cand_imp = 0
+            if abs(cand_imp - base_imp) <= 1:
+                alt = candidate
+                alt_idx = idx
+                break
+        if alt is not None:
+            deferred.append(packet)
+            remaining.pop(alt_idx)
+            selected.append(alt)
+            alt_topic = _market_topic_bucket(alt)
+            counts[alt_topic] = int(counts.get(alt_topic) or 0) + 1
+        else:
+            selected.append(packet)
+            counts[topic] = used + 1
+    for packet in deferred + remaining:
+        if len(selected) >= limit:
+            break
+        selected.append(packet)
+    return selected[:limit]
+
+
+def is_low_information_taiwan_item(packet):
+    """
+    P2-105: Taiwan Brief — exclude items that cannot form basic Who / What market news,
+    especially Corporate Action + UNKNOWN and opaque land/asset filings.
+    Does not change evidenceConfidence / promotion.
+    """
+    if _is_corporate_action_unknown(packet):
+        return True
+    blob = taiwan_identity_blob(packet)
+    opaque_asset = any(
+        marker in blob
+        for marker in (
+            "取得不動產", "取得資產", "買土地", "地號", "機電工程承攬",
+            "不動產標的", "土地之",
+            # Mis-typed MOPS admin / capital actions with UNKNOWN who
+            "現金增資", "停止公開發行", "認股基準", "催繳公告",
+            "有價證券自民國", "股票面額", "更名",
+            "注意交易資訊", "達公布注意交易", "以利投資人區別瞭解",
+            "corporate-filing",
+        )
+    )
+    # Misclassified Semiconductor land filings: opaque + UNKNOWN who → drop even if
+    # eventType theme weight would otherwise keep them.
+    if opaque_asset and _is_unknown_subject(packet):
+        return True
+    theme_w = _taiwan_brief_theme_weight(packet)
+    title = str(packet.get("newsTitle") or "").strip()
+    if theme_w >= 3 and title and not _is_generic_what(title) and not opaque_asset:
+        return False
+    who_ok = not _is_unknown_subject(packet)
+    what_ok = bool(title) and not _is_generic_what(title)
+    why_ok = bool(str(packet.get("why") or "").strip())
+    if not who_ok and not what_ok:
+        return True
+    if not who_ok and not why_ok and theme_w < 3:
+        return True
+    return False
+
+
+def is_low_quality_other_market_item(packet):
+    """
+    P2-105: shared Global/Taiwan quality — generic Other / empty type with weak identity
+    must not fill market seats (or Exec via section finals).
+    Mirrors prior Exec narrative_worthy Other gate at the shared market layer.
+    """
+    event_type = str(packet.get("eventType") or "").strip()
+    try:
+        importance = int(packet.get("importance") or 0)
+    except (TypeError, ValueError):
+        importance = 0
+    if event_type not in ("", "Other"):
+        return False
+    if importance >= 4 and not _is_unknown_subject(packet):
+        return False
+    if importance < 4:
+        return True
+    return _is_unknown_subject(packet)
+
+
+def _evidence_aware_market_sort_key(packet):
+    """
+    P2-077/P2-081: Market Brief ranking within the existing section cap.
+    Prefer corroborated/verified packets with concrete subjects so Fixed
+    UNKNOWN corporate filings do not crowd out same-claim Discovery landings.
+    Does not change evidenceConfidence thresholds or promotion rules.
+    """
+    conf = str(packet.get("evidenceConfidence") or "").strip()
+    if conf == "mixed_or_official":
+        conf = "verified"
+    conf_w = 2 if conf in ("corroborated", "verified") else 0
+    subject = str(packet.get("subject") or "").strip().upper()
+    unknown_penalty = 1 if (not subject or subject == "UNKNOWN") else 0
+    importance = int(packet.get("importance") or 0)
+    age = int(packet.get("ageDays") if packet.get("ageDays") is not None else 99)
+    return (
+        -conf_w,
+        unknown_penalty,
+        -importance,
+        age,
+        -_executive_type_weight(packet),
+        -_executive_significance_weight(packet),
+        str(packet.get("eventId") or ""),
+    )
+
+
+def _taiwan_brief_theme_weight(packet):
+    """P2-091: Taiwan market-importance theme score for Brief ranking only."""
+    blob = taiwan_identity_blob(packet)
+    event_type = str(packet.get("eventType") or "").strip().lower()
+    best = 0
+    for markers, weight in TAIWAN_BRIEF_PRIORITY_THEMES:
+        if any(marker in blob for marker in markers):
+            best = max(best, weight)
+    if event_type.startswith("taiwan / institutional") or "institutional" in event_type:
+        best = max(best, 5)
+    if event_type.startswith("semiconductor") or event_type.startswith("ai /"):
+        best = max(best, 4)
+    if "earnings" in event_type or "revenue" in event_type:
+        best = max(best, 3)
+    return best
+
+
+def is_low_value_taiwan_admin_filing(packet):
+    """
+    P2-091: Taiwan Brief only — exclude importance=1 admin MOPS/Other filings
+    that lack Taiwan market-priority themes. Do not use these to pad 3–5 seats.
+    Does not change promotion / evidenceConfidence / Global selection.
+    """
+    try:
+        importance = int(packet.get("importance") or 0)
+    except (TypeError, ValueError):
+        importance = 0
+    if importance >= MIN_EVENT_IMPORTANCE:
+        return False
+    if _taiwan_brief_theme_weight(packet) >= 3:
+        return False
+    event_type = str(packet.get("eventType") or "").strip()
+    subject = str(packet.get("subject") or "").strip().upper()
+    blob = taiwan_identity_blob(packet)
+    eid = str(packet.get("eventId") or "").lower()
+    if importance > 1:
+        return False
+    if event_type not in ("Other", "Industry", ""):
+        return False
+    if any(marker in blob or marker in eid for marker in TAIWAN_ADMIN_FILING_MARKERS):
+        return True
+    # MOPS-sourced Other/UNKNOWN with no priority theme — source alone is not Brief-worthy.
+    if subject in ("", "UNKNOWN") and "mops" in blob:
+        return True
+    return False
+
+
+def _taiwan_market_sort_key(packet):
+    """
+    P2-091: Taiwan Brief ranking — evidence strength + Taiwan market themes.
+    When no priority theme, identical to _evidence_aware_market_sort_key (P2-081 shared behavior).
+    """
+    base = _evidence_aware_market_sort_key(packet)
+    theme_w = _taiwan_brief_theme_weight(packet)
+    if theme_w <= 0:
+        return base
+    return (-theme_w,) + base
 
 
 def _dedup_executive_events(packets):
@@ -1094,13 +1657,14 @@ def _attach_related_copy(packet, news_rows):
 
 
 def executive_narrative_worthy(packet):
-    """Keep Executive for real events; do not pad with UNKNOWN / generic Other."""
+    """
+    P2-097: Executive keeps real market-important events.
+    Subject UNKNOWN is allowed when a concrete newsTitle exists — do not require
+    research/personal subject identity. Still reject generic Other padding.
+    """
     if is_significant_macro_rates_event(packet):
         return True
     if not market_event_eligible(packet):
-        return False
-    subject = str(packet.get("subject") or "").strip()
-    if not subject or subject.upper() == "UNKNOWN":
         return False
     event_type = str(packet.get("eventType") or "").strip()
     try:
@@ -1110,6 +1674,10 @@ def executive_narrative_worthy(packet):
     if event_type in ("", "Other") and importance < 4:
         return False
     title = str(packet.get("newsTitle") or "").strip()
+    subject = str(packet.get("subject") or "").strip()
+    # Need a concrete title or a known subject — not blank UNKNOWN-only filler.
+    if not title and (not subject or subject.upper() == "UNKNOWN"):
+        return False
     wc = ""
     changed = packet.get("whatChanged")
     if isinstance(changed, dict):
@@ -1171,7 +1739,7 @@ def executive_why_important(packet, by_id):
             level = fmt_number(row.get("value"), row.get("unit") or "percent")
             as_of = _as_of_day(us10y)
             stamp = _event_day_label(as_of) if as_of else ""
-            piece = "US10Y 約 " + (level or "UNKNOWN")
+            piece = "US10Y 約 " + (level or "未知")
             if stamp:
                 piece += "（" + stamp
                 if event_day and as_of and as_of < event_day:
@@ -1195,49 +1763,71 @@ def executive_why_important(packet, by_id):
         if equity_bits:
             bits.append("、".join(equity_bits))
         if not bits:
-            return "市場 Evidence 不足，升息後的利率與股價位置目前 UNKNOWN"
-        bits.append("以上是目前可見的價格位置，不是升息已被完整定價的因果")
+            return "屬利率政策與風險資產定價的重要市場背景；目前市場價格 Evidence 不足"
+        bits.append("以上是目前可見的價格位置，不是政策已被完整定價的因果")
         return "；".join(bits)
     if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
         sox_d = pic.get("sox_d") or "unknown"
         nq_d = pic.get("nq_d") or "unknown"
         return (
-            "這是 AI / 半導體平台或產品敘事，不是訂單確認；"
+            "屬半導體／AI 供應鏈的重要產業新聞；"
             "SOX " + _direction_label(sox_d) + "、Nasdaq " + _direction_label(nq_d)
             + "，只能當成風險偏好觀察"
         )
-    title = str(packet.get("newsTitle") or packet.get("subject") or "該事件")
-    return "這則消息與「" + _one_sentence(title, 40) + "」有關，但還不能單獨改寫投資結論"
+    # P2-101: shared finance why (Oil / Fed-adjacent Discovery / Taiwan etc.)
+    return _reader_finance_why(packet, meaning=None)
 
 
 def executive_unknown_line(packet, what):
-    """Unknown only for missing facts — do not wrap a known event as UNKNOWN."""
-    what_text = str(what or "")
-    if is_significant_macro_rates_event(packet) or "Fed" in what_text or "FOMC" in what_text:
-        return "後續利率路徑與是否再升息，目前 UNKNOWN"
-    event_type = str(packet.get("eventType") or "")
-    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
-        return "是否代表實際訂單增加或營收已確認成長，目前 UNKNOWN"
-    return "關鍵結果仍待確認"
+    """P2-101: Unknown only for missing facts — do not wrap a known event as UNKNOWN."""
+    return _bare_unknown(_reader_unknown_note(packet, what=what))
 
 
-def collect_executive_events(root, brief_date):
-    """Executive candidates. Relevance is not a hard exclude for significant Macro / Rates."""
+def collect_executive_events(root, brief_date, section_packets=None):
+    """
+    P2-105: Executive = Top ≤3 from Global final ∪ Taiwan final only.
+    Same market-importance ranking; no Today / personal / research / position relevance.
+    Does not re-scan raw research-candidates-handoff into a separate Exec-only pool.
+    When section_packets is omitted (tests / callers), derive finals via market collectors.
+    No padding to 3.
+
+    P2-MB-F01 Step 2C: Executive 今日主槽 only from today-class section finals.
+    Recent/background may remain in Global/Taiwan but must not fill Exec as「今日新」.
+    """
+    if section_packets is None:
+        section_packets = list(
+            collect_market_section_events(root, brief_date, region="global")
+        ) + list(
+            collect_market_section_events(root, brief_date, region="taiwan")
+        )
     payload = load_handoff_payload(root)
-    news_rows = [row for row in (payload.get("news") or []) if isinstance(row, dict)] if payload else []
+    news_rows = (
+        [row for row in (payload.get("news") or []) if isinstance(row, dict)]
+        if payload else []
+    )
     packets = []
-    for packet in _collect_event_packets(root, brief_date):
-        if int(packet.get("ageDays") or 999) > ELEVATE_EVENT_MAX_AGE_DAYS:
+    seen = set()
+    for packet in section_packets:
+        eid = str(packet.get("eventId") or "").strip()
+        if not eid or eid in seen:
             continue
-        if not executive_event_eligible(packet):
+        # Safety: Corporate Action + UNKNOWN must not re-enter Exec via any path.
+        if _is_corporate_action_unknown(packet):
             continue
-        if not executive_narrative_worthy(packet):
+        if is_low_information_taiwan_item(packet) and packet.get("region") == "taiwan":
             continue
+        cls = packet.get("eventClass") or classify_brief_event_class(
+            packet.get("ageDays"), brief_date
+        )
+        if cls != "today":
+            continue
+        seen.add(eid)
         row = dict(packet)
+        row["eventClass"] = cls
         row["relatedCopy"] = _attach_related_copy(row, news_rows)
         packets.append(row)
     packets = _dedup_executive_events(packets)
-    packets.sort(key=_executive_sort_key)
+    packets.sort(key=_unified_market_importance_sort_key)
     return packets[:MAX_EXEC_SIGNALS]
 
 
@@ -1538,42 +2128,273 @@ def _reader_evidence_bits(meaning, limit=3):
     return _compact_evidence_pair(meaning, limit=limit)
 
 
-def event_brief_item(packet, compact=False, intelligence=None):
-    """Compact reader card. Traceability stays on JSON fields, not in the title dump."""
+def _taiwan_corr_editorial_eligible(packet):
+    """
+    P2-079/P2-081: Discovery landings (Taiwan or Global) that already cleared
+    evidenceConfidence. Editorial-only — does not change promotion or caps.
+    """
+    if not isinstance(packet, dict):
+        return False
+    region = str(packet.get("region") or "").strip()
+    if region not in ("taiwan", "global"):
+        return False
+    if packet.get("discoveryOnly") is not True:
+        return False
+    conf = str(packet.get("evidenceConfidence") or "").strip()
+    if conf == "mixed_or_official":
+        conf = "verified"
+    return conf in ("corroborated", "verified")
+
+
+def _normalize_evidence_conf(packet):
+    conf = str((packet or {}).get("evidenceConfidence") or "").strip()
+    if conf == "mixed_or_official":
+        return "verified"
+    return conf
+
+
+def _reader_event_label(packet):
+    """
+    P2-101: short readable label for Exec / Global / Taiwan cards.
+    Never surface bare UNKNOWN as the headline identity.
+    """
+    subject = str((packet or {}).get("subject") or "").strip()
+    if subject and subject.upper() != "UNKNOWN":
+        return _scan_label(subject)
+    event_type = str((packet or {}).get("eventType") or "").strip()
+    type_map = (
+        ("Macro / Oil", "能源"),
+        ("Macro / Rates", "利率"),
+        ("Macro / Inflation", "通膨"),
+        ("Taiwan / Institutional", "台股法人"),
+        ("Semiconductor", "半導體"),
+        ("AI /", "AI"),
+    )
+    for prefix, label in type_map:
+        if event_type.startswith(prefix) or prefix in event_type:
+            return label
+    blob = " ".join([
+        str((packet or {}).get("newsTitle") or ""),
+        str((packet or {}).get("eventId") or ""),
+        event_type,
+    ]).lower()
+    if any(k in blob for k in ("fed", "fomc", "federal reserve", "聯準會")):
+        return "聯準會"
+    if any(k in blob for k in ("oil", "brent", "wti", "能源", "原油")):
+        return "能源"
+    if any(k in blob for k in ("外資", "foreign investor", "institutional")):
+        return "台股法人"
+    if any(k in blob for k in ("taiex", "台股", "taiwan stock")):
+        return "台股"
+    if event_type:
+        head = event_type.split("/")[0].strip()
+        if head and head.upper() != "UNKNOWN":
+            return head
+    return "市場"
+
+
+def _concrete_what_from_packet(packet, intelligence=None):
+    """P2-101: prefer concrete newsTitle / FACT over generic NI whatChanged."""
     title = str(packet.get("newsTitle") or "").strip()
-    fact_title = str(packet.get("factTitle") or "").strip()
-    display = title or fact_title or "UNKNOWN"
+    wc = ""
+    if isinstance(intelligence, dict):
+        wc = str(intelligence.get("whatChanged") or "").strip()
+    if not wc:
+        changed = packet.get("whatChanged") if isinstance(packet.get("whatChanged"), dict) else {}
+        wc = str(changed.get("summary") or "").strip()
+    facts = [str(row).strip() for row in (packet.get("factClaims") or []) if str(row).strip()]
+    concrete_facts = [
+        row for row in facts
+        if not _is_generic_what(row) and not row.startswith("新聞提及：") and not row.startswith("該報導")
+    ]
+    if title and not _is_generic_what(title):
+        return _one_sentence(title, 110)
+    if concrete_facts:
+        return _one_sentence(concrete_facts[0], 110)
+    if wc and not _is_generic_what(wc):
+        return _one_sentence(wc, 110)
     subject = str(packet.get("subject") or "").strip()
-    why = str(packet.get("why") or "").strip()
+    if subject and subject.upper() != "UNKNOWN":
+        return _one_sentence(subject + "相關市場事件", 110)
+    return _one_sentence(title or "市場相關報導", 110)
+
+
+def _reader_finance_why(packet, meaning=None):
+    """
+    P2-101: why this is important financial news — not personal advice,
+    not a restatement of What, not research-card Low relevance.
+    """
+    event_type = str(packet.get("eventType") or "").strip()
+    low_type = event_type.lower()
+    region = str(packet.get("region") or "").strip()
+    subject = str(packet.get("subject") or "").strip()
+    title = str(packet.get("newsTitle") or "").strip()
+    blob = " ".join([event_type, subject, title, str(packet.get("eventId") or "")]).lower()
+    conf = _normalize_evidence_conf(packet)
+    labels = [str(x).strip() for x in (packet.get("sourceLabels") or []) if str(x).strip()]
+
+    if (
+        "oil" in low_type
+        or "energy" in low_type
+        or "能源" in event_type
+        or any(k in blob for k in ("oil", "brent", "wti", "能源", "原油"))
+    ):
+        core = "屬能源價格與通膨／成本背景的重要財經新聞"
+    elif (
+        is_significant_macro_rates_event(packet)
+        or "rate" in low_type
+        or "fed" in blob
+        or "fomc" in blob
+        or "聯準會" in blob
+        or "central bank" in blob
+    ):
+        core = "屬利率政策與風險資產定價的重要市場背景"
+    elif "institutional" in low_type or "外資" in event_type or "foreign investor" in blob:
+        core = "屬台股外資／法人資金流向的重要市場訊號"
+    elif event_type.startswith("Taiwan") or region == "taiwan" or "台股" in event_type:
+        core = "屬台灣股市／產業的重要財經新聞"
+    elif event_type.startswith("AI /") or "semi" in low_type or "半導體" in event_type:
+        core = "屬半導體／AI 供應鏈的重要產業新聞"
+    elif region == "global":
+        core = "屬當日具市場重要性的全球財經新聞"
+    else:
+        core = "屬當日具市場重要性的財經新聞"
+
+    # Discovery corr/verified: keep evidence-backed cue (P2-079 contract) without replacing finance why.
+    # Do not join with "。" — _one_sentence truncates at the first period.
+    if packet.get("discoveryOnly") is True and conf in ("corroborated", "verified"):
+        if conf == "verified":
+            level = "經官方或固定來源核實（verified）"
+        else:
+            level = "經獨立來源互相印證（corroborated，非官方核實）"
+        if len(labels) >= 2:
+            src_bit = "支持來源包括 " + "、".join(labels[:3])
+        elif labels:
+            src_bit = "主要來源為 " + labels[0]
+        else:
+            src_bit = "同一核心主張已跨來源對齊"
+        return _clip_reader(
+            core + "。" + level + " — " + src_bit + "（屬市場新聞觀察，非進出場建議）",
+            220,
+        )
+
+    # Market Evidence inference belongs in Evidence note, not Why (avoid What/Why/Evidence echo).
+    return core
+
+
+def _clip_reader(text, max_len=200):
+    """P2-101: length clip only — keep multi-clause finance why intact."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    if len(raw) > max_len:
+        return raw[: max_len - 1].rstrip("，,；; ") + "…"
+    return raw
+
+
+def _reader_unknown_note(packet, what=None):
+    """P2-101: only real open questions — do not UNKNOWN-out a known headline."""
+    conf = _normalize_evidence_conf(packet)
+    region = str(packet.get("region") or "").strip()
+    event_type = str(packet.get("eventType") or "").strip()
+    what_text = str(what or "")
+    bits = []
+    if is_significant_macro_rates_event(packet) or "Fed" in what_text or "FOMC" in what_text or "聯準會" in what_text:
+        return _one_sentence("後續利率路徑與下一次政策會議結果尚未公布", 120)
+    if event_type.startswith("AI /") or event_type.startswith("Semiconductor /"):
+        return _one_sentence("是否已轉成可驗證的訂單或營收成長，官方／公司尚未確認", 120)
+    if "Oil" in event_type or "oil" in event_type.lower() or "能源" in event_type:
+        return _one_sentence("對整體通膨與風險資產的實際傳導是否已發生，目前尚未確認", 120)
+    if packet.get("discoveryOnly") is True and conf != "verified":
+        if region == "taiwan":
+            bits.append("官方證交所／金管會統計是否同日同額核實")
+        else:
+            bits.append("官方／固定來源是否同日同額核實")
+    bits.append("後續發展是否延續")
+    return _one_sentence("、".join(bits) + "目前仍 UNKNOWN", 130)
+
+
+def _reader_evidence_note(packet, meaning=None):
+    """
+    P2-101: clear FACT / ESTIMATE / INFERENCE / UNKNOWN layers.
+    Do not restate the What headline as another FACT line.
+    """
+    conf = _normalize_evidence_conf(packet)
+    labels = [str(x).strip() for x in (packet.get("sourceLabels") or []) if str(x).strip()]
+    parts = []
+    source = str(packet.get("source") or "").strip()
+    if labels:
+        parts.append("FACT｜報導來源 " + "、".join(labels[:3]))
+    elif source:
+        parts.append("FACT｜報導來源 " + source)
+    if conf == "corroborated":
+        parts.append("ESTIMATE｜跨來源同核心主張（corroborated，非 verified／非 official）")
+    elif conf == "verified":
+        parts.append("FACT｜fixed／official 路徑已核實（verified）")
+    # Market Evidence instruments
+    if isinstance(meaning, dict):
+        for row in (meaning.get("relevantEvidence") or [])[:3]:
+            instrument = str(row.get("instrument") or "").strip()
+            if not instrument:
+                continue
+            label = _direction_label(row.get("direction"))
+            if label in ("上升", "回落", "持平"):
+                parts.append("FACT｜" + instrument + " " + label)
+            else:
+                parts.append("FACT｜" + instrument)
+        inference = str(meaning.get("inference") or "").strip()
+        if inference and not _is_generic_what(inference) and len(parts) < 5:
+            parts.append("INFERENCE｜" + _one_sentence(inference, 70))
+    if not parts:
+        return None
+    return "；".join(parts[:5])
+
+
+def _taiwan_corr_why(packet):
+    """Evidence-supported why — not research-card Low relevance, not buy/sell advice."""
+    return _reader_finance_why(packet, meaning=None)
+
+
+def _taiwan_corr_unknown(packet):
+    return _reader_unknown_note(packet)
+
+
+def _taiwan_corr_evidence_note(packet):
+    return _reader_evidence_note(packet, meaning=None)
+
+
+def event_brief_item(packet, compact=False, intelligence=None):
+    """P2-101 compact reader card: What / Why / Evidence / Unknown — readable, no pad."""
     meaning = None
     if intelligence and isinstance(intelligence.get("eventEvidenceMeaning"), dict):
         meaning = intelligence["eventEvidenceMeaning"]
-    what = _one_sentence(
-        (intelligence or {}).get("whatChanged") or packet.get("newsTitle") or subject or "相關訊息升溫",
-        90,
-    )
-    why_bit = _one_sentence(
-        (meaning or {}).get("inference") or why or "與研究主題相關，需對照市場證據。",
-        110,
-    )
-    unknown_bit = _one_sentence(
-        ((meaning or {}).get("unknown") or (intelligence or {}).get("unknown") or ["關鍵結果仍待確認。"])[0],
-        90,
-    )
-    ev_bits = _reader_evidence_bits(meaning, limit=3) if meaning else []
+
+    what = _concrete_what_from_packet(packet, intelligence)
+    why_bit = _reader_finance_why(packet, meaning=meaning)
+    # Dedup: do not let Why echo the What headline.
+    what_key = _one_sentence(what or "", 40)
+    if what_key and what_key in str(why_bit) and "corroborated" not in str(why_bit) and "verified" not in str(why_bit):
+        why_bit = _reader_finance_why(
+            {**packet, "newsTitle": ""},
+            meaning=meaning,
+        )
+    unknown_bit = _reader_unknown_note(packet, what=what)
+    ev_note = _reader_evidence_note(packet, meaning=meaning)
+    label = _reader_event_label(packet)
 
     if compact:
-        label = subject or display
         heading = label if str(label).startswith("【") else f"【{label}】"
         body = (
-            f"目前資料顯示，{what}。"
-            f"值得注意的是，{why}"
-            + ("" if why.endswith("。") else "。")
-            + f"目前還無法確認{_bare_unknown(unknown_bit)}。"
+            f"{_ends_period(what)}"
+            f"財經意義：{_ends_period(why_bit)}"
+            + (f"Evidence：{_ends_period(ev_note)}" if ev_note else "")
+            + f"尚未確認：{_ends_period(_bare_unknown(unknown_bit))}。"
         )
+        # Avoid double period from _ends_period + trailing。
+        body = body.replace("。。", "。")
         item_title = heading + "\n" + body
     else:
-        item_title = subject or display or fact_title
+        item_title = label
 
     item = {
         "title": item_title,
@@ -1584,7 +2405,7 @@ def event_brief_item(packet, compact=False, intelligence=None):
         "when": packet.get("when"),
         "whatHappened": what,
         "whyItMatters": why_bit,
-        "evidenceNote": "；".join(ev_bits) if ev_bits else None,
+        "evidenceNote": ev_note,
         "unknownNote": unknown_bit,
         "importance": packet.get("importance"),
         "relevance": packet.get("relevance"),
@@ -1592,6 +2413,16 @@ def event_brief_item(packet, compact=False, intelligence=None):
         "subject": packet.get("subject") or None,
         "newsTitle": packet.get("newsTitle"),
     }
+    # P2-MB-F01: distinguish today | recent | background on Global/Taiwan cards.
+    event_class = packet.get("eventClass") or classify_brief_event_class(packet.get("ageDays"))
+    if event_class:
+        item["eventClass"] = event_class
+    if packet.get("ageDays") is not None:
+        item["ageDays"] = packet.get("ageDays")
+    if packet.get("sourceLabels"):
+        item["sourceLabels"] = list(packet.get("sourceLabels") or [])
+    if packet.get("evidenceConfidence"):
+        item["evidenceConfidence"] = packet.get("evidenceConfidence")
     if packet.get("url"):
         item["url"] = packet["url"]
     if packet.get("publishedTime"):
@@ -2152,23 +2983,25 @@ def _short_evidence_fact(item):
 
 
 def interpret_event_block(packet, brief_date, by_id=None):
-    """Executive reader block: What / Why / Unknown in natural Chinese."""
+    """P2-101 Executive: What / 財經意義 / 尚未確認 — no UNKNOWN subject, no title echo."""
     by_id = by_id or {}
-    ev_subject = str(packet.get("subject") or "").strip() or "事件"
-    label = _scan_label(ev_subject)
-    what = executive_what_happened(packet, brief_date)
-    why = executive_why_important(packet, by_id)
-    unknown = executive_unknown_line(packet, what)
+    label = _reader_event_label(packet)
+    what = executive_what_happened(packet, brief_date) or _concrete_what_from_packet(packet)
     if not what or _is_generic_what(what):
         return None
+    why = executive_why_important(packet, by_id)
+    what_key = _one_sentence(what, 36)
+    if what_key and what_key in str(why) and "US10Y" not in str(why) and "corroborated" not in str(why):
+        why = _reader_finance_why({**packet, "newsTitle": ""}, meaning=None)
+    unknown = executive_unknown_line(packet, what)
     return (
-        f"目前資料顯示，【{label}】{what}。"
-        f"值得注意的是，{_ends_period(why)}"
-        f"目前還無法確認{_bare_unknown(unknown)}。"
+        f"【{label}】{_ends_period(what)}"
+        f"財經意義：{_ends_period(why)}"
+        f"尚未確認：{_ends_period(unknown)}"
     )
 
 
-def today_item(title, why, source, evidence_ids, research_id, evidence_note="", intelligence=None, next_implication=None, presentation_text=None, what_happened=None):
+def today_item(title, why, source, evidence_ids, research_id, evidence_note="", intelligence=None, next_implication=None, presentation_text=None, what_happened=None, next_action=None, evidence_lines=None):
     primary = (title or why or "").strip()
     why_text = (why or "").strip() or _one_sentence(primary, 100)
     what_text = (what_happened or presentation_text or "").strip()
@@ -2181,6 +3014,12 @@ def today_item(title, why, source, evidence_ids, research_id, evidence_note="", 
         "evidence": evidence_ids,
         "researchId": research_id,
     }
+    if evidence_note:
+        item["evidenceNote"] = str(evidence_note).strip()
+    if evidence_lines:
+        item["evidenceLines"] = list(evidence_lines)[:4]
+    if next_action:
+        item["nextAction"] = str(next_action).strip()
     if intelligence:
         item["intelligence"] = intelligence
     if next_implication:
@@ -2192,6 +3031,93 @@ def today_item(title, why, source, evidence_ids, research_id, evidence_note="", 
         elif intelligence.get("unknown"):
             item["nextResearchImplication"] = _one_sentence(intelligence["unknown"][0], 80)
     return item
+
+
+def _today_fingerprint(packet, what):
+    """P2-106: Today identity — same subject-mention / same change fingerprint → one seat."""
+    subject = str(packet.get("subject") or "").strip().upper()
+    what_n = _one_sentence(str(what or ""), 80)
+    blob = what_n.lower()
+    if "主體" in what_n and "提及" in what_n:
+        m = re.search(r"[（(]([^）)]+)[）)]", what_n)
+        who = (m.group(1) if m else subject or "UNKNOWN").strip().upper()
+        return "mention:" + who
+    if subject and subject != "UNKNOWN":
+        return "subj:" + subject + "|" + what_n[:48]
+    eid = str(packet.get("eventId") or "").strip()
+    if eid:
+        # Collapse claim-* tails that share the same subject prefix path.
+        head = "/".join(eid.split("/")[:3])
+        return "eid:" + (head or eid)
+    return "what:" + what_n[:60]
+
+
+def _is_weak_today_mention(what, why, meaning=None):
+    """
+    P2-106: bare subject/theme mention without investment-meaning change
+    must not fill Today's 3 Things.
+    """
+    what_s = str(what or "")
+    why_s = str(why or "")
+    blob = (what_s + " " + why_s).lower()
+    if "主體" in what_s and "提及" in what_s:
+        return True
+    if "market evidence 不足" in blob or "無法形成 event-conditioned" in blob:
+        return True
+    if isinstance(meaning, dict) and str(meaning.get("relationship") or "") == "insufficient":
+        if "提及" in what_s or "非營收" in what_s or "非訂單" in what_s:
+            return True
+    return False
+
+
+def _today_next_action(next_imp, weak=False):
+    if weak:
+        return "👁️ 持續注意"
+    text = str(next_imp or "")
+    if any(token in text for token in ("深入研究", "開研究", "研究卡", "研究佇列")):
+        return "🔬 研究"
+    if any(token in text for token in ("檢查", "確認", "對照", "驗證")):
+        return "🔎 檢查"
+    return "👁️ 持續注意"
+
+
+def _today_evidence_lines(intel, evidence_ids):
+    lines = []
+    if isinstance(intel, dict):
+        for row in intel.get("evidence") or []:
+            if not isinstance(row, dict):
+                continue
+            kind = str(row.get("type") or "FACT").strip().upper() or "FACT"
+            text = str(row.get("text") or "").strip()
+            if not text:
+                continue
+            lines.append(f"{kind}｜{_one_sentence(text, 70)}")
+            if len(lines) >= 3:
+                break
+        if not lines:
+            for unk in intel.get("unknown") or []:
+                text = str(unk or "").strip()
+                if text:
+                    lines.append("UNKNOWN｜" + _one_sentence(text, 70))
+                    break
+    if not lines:
+        for eid in evidence_ids or []:
+            lines.append("FACT｜" + str(eid))
+            if len(lines) >= 2:
+                break
+    return lines[:4]
+
+
+def _today_headline(packet, what):
+    subject = str(packet.get("subject") or "").strip()
+    title = str(packet.get("newsTitle") or "").strip()
+    if subject and subject.upper() != "UNKNOWN" and title:
+        return _one_sentence(f"{subject}｜{_one_sentence(title, 48)}", 64)
+    if title:
+        return _one_sentence(title, 64)
+    if subject and subject.upper() != "UNKNOWN":
+        return _one_sentence(subject + "｜" + str(what or "投資意義變化"), 64)
+    return _one_sentence(what or "今日投資意義變化", 64)
 
 
 def _compact_relationship_presentation(row):
@@ -2382,13 +3308,13 @@ def compose_taiwan_section(by_id, event_items, owned=None):
 
 
 def build_executive_summary(selected, elevate_packets=None, brief_date=None, relationships=None):
-    """Reader-first: events, else one market inference. Never pad generic slots to 3."""
+    """Reader-first: events from Global∪Taiwan finals, else one market inference. Never pad to 3."""
     elevate_packets = elevate_packets or []
     _ = relationships
     by_id = selected_map(selected)
     ranked_events = sorted(
         elevate_packets,
-        key=_executive_sort_key,
+        key=_unified_market_importance_sort_key,
     )[:MAX_EXEC_SIGNALS]
     blocks = []
     used_what = set()
@@ -2432,7 +3358,7 @@ def _today_prose(what, why, next_imp):
 
 
 def build_today_things(selected, elevate_packets=None, brief_date=None, interpretation_blocks=None, relationships=None):
-    """0–3 remember-items. Events first; else market/macro/divergence with a different angle from Executive."""
+    """0–3 attention items. Events first; no pad; not Executive Top-3 copy."""
     things = []
     by_id = selected_map(selected)
     elevate_packets = elevate_packets or []
@@ -2444,7 +3370,8 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
         ranked = sorted(
             elevate_packets,
             key=lambda row: (-_event_rank_score(row), -int(row.get("importance") or 0)),
-        )[:MAX_TODAY_THINGS]
+        )
+        seen = set()
         for packet in ranked:
             intel = build_event_intelligence(packet, brief_date, by_id=by_id)
             meaning = intel.get("eventEvidenceMeaning") or {}
@@ -2459,6 +3386,13 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
                 or "與既有研究方向相關，今天要判斷是否提高投資注意力。",
                 100,
             )
+            # P2-106: bare subject mention ≠ investment meaning change.
+            if _is_weak_today_mention(what, why, meaning=meaning):
+                continue
+            fp = _today_fingerprint(packet, what)
+            if not fp or fp in seen:
+                continue
+            seen.add(fp)
             next_imp = "確認這則消息是否改變既有持倉或研究假設的機率，而不是把標題當成結論。"
             prose = _today_prose(
                 what,
@@ -2480,16 +3414,27 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
             evidence_ids = list(intel.get("relatedEvidence") or [])[:3]
             if packet.get("eventId"):
                 evidence_ids = [packet["eventId"]] + evidence_ids
+            evidence_ids = [eid for eid in evidence_ids if eid]
+            headline = _today_headline(packet, what)
             item = today_item(
-                prose, why, packet.get("source") or "Event",
-                [eid for eid in evidence_ids if eid], None,
+                headline, why, packet.get("source") or "Event",
+                evidence_ids, None,
                 intelligence=intel, next_implication=next_imp,
                 presentation_text=prose,
                 what_happened=what,
+                next_action=_today_next_action(next_imp),
+                evidence_lines=_today_evidence_lines(intel, evidence_ids),
             )
             item["readerProse"] = prose
+            item["todayFingerprint"] = fp
+            if packet.get("eventId"):
+                item["eventRef"] = packet.get("eventId")
             things.append(item)
-        return things[:MAX_TODAY_THINGS]
+            if len(things) >= MAX_TODAY_THINGS:
+                break
+        if things:
+            return things[:MAX_TODAY_THINGS]
+        # All event candidates were weak/dup — fall through to market attention (0–2), never pad.
 
     if pic["rates"] and (pic["sox"] or pic["nasdaq"]):
         prose = (
@@ -2504,8 +3449,12 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
                 next_implication="看長天期利率與科技股是否持續背離。",
                 presentation_text=prose,
                 what_happened="科技股仍強，但利率尚未退讓。",
+                next_action="👁️ 持續注意",
+                evidence_lines=["FACT｜US10Y", "FACT｜SOX"],
             )
+            item["title"] = "利率 vs 科技股｜估值約束"
             item["readerProse"] = prose
+            item["todayFingerprint"] = "market:rates-tech"
             things.append(item)
     if pic["taiwan_divergence"] or pic["outflow"]:
         prose = (
@@ -2520,8 +3469,12 @@ def build_today_things(selected, elevate_packets=None, brief_date=None, interpre
                 next_implication="看外資是否連續流出。",
                 presentation_text=prose,
                 what_happened="台股與海外半導體不同步，且外資轉弱。",
+                next_action="👁️ 持續注意",
+                evidence_lines=["FACT｜TAIEX", "FACT｜TW_FOREIGN_NET"],
             )
+            item["title"] = "台股／外資｜跨市場分歧"
             item["readerProse"] = prose
+            item["todayFingerprint"] = "market:taiwan-flow"
             things.append(item)
     return things[:MAX_TODAY_THINGS]
 
@@ -2597,26 +3550,42 @@ def load_calendar_events(root):
 
 
 def key_event_proximity_days(event_date, brief_date):
-    """Days from Brief date to event. Date-uncertain → near-term bucket (not last)."""
+    """Days from Brief date to event. Date-uncertain → after all dated rows (not interleaved)."""
     day = parse_event_date(event_date)
     brief_day = parse_event_date(brief_date)
     if day is None or brief_day is None:
-        # UNKNOWN / unparseable: still "what to watch soon", behind dated near events.
-        return 21
+        # P2-092: UNKNOWN dates sort after every dated upcoming event.
+        return 10_000
     return (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(brief_day)).days
 
 
 def key_event_sort_key(candidate, brief_date):
-    """Proximity + type importance + confidence + source quality. No AI ranking."""
+    """
+    Proximity + type + confidence + provenance. No AI ranking.
+    P2-092: near dated first; UNKNOWN-date watches before far-dated low-type noise.
+    """
     proximity = key_event_proximity_days(candidate.get("eventDate"), brief_date)
     if proximity < 0:
         proximity = 10_000
     event_type = str(candidate.get("eventType") or "other")
     confidence = str(candidate.get("confidence") or "unknown")
     provenance = str(candidate.get("provenance") or "discovery")
+    type_rank = KEY_EVENT_TYPE_RANK.get(event_type, 9)
+    has_date = key_event_has_reliable_date(candidate)
+    if has_date:
+        if proximity <= 60:
+            bucket = 0
+        elif proximity <= 90 and type_rank <= 5:
+            bucket = 1
+        else:
+            # Far-dated or low-type noise — behind UNKNOWN-date central_bank watches.
+            bucket = 3
+    else:
+        bucket = 2
     return (
-        proximity,
-        KEY_EVENT_TYPE_RANK.get(event_type, 9),
+        bucket,
+        proximity if has_date else 0,
+        type_rank,
         KEY_EVENT_CONFIDENCE_RANK.get(confidence, 9),
         KEY_EVENT_PROVENANCE_RANK.get(provenance, 9),
         str(candidate.get("eventId") or ""),
@@ -2643,11 +3612,67 @@ def calendar_candidate_eligible(candidate, brief_date):
     return day >= brief_day
 
 
+# P2-092: current-news headlines must not be presented as calendar upcoming events.
+_KEY_EVENT_NEWS_DISGUISE_MARKERS = (
+    "rebounds", "rebound", "bounces", "bounce", "jolts", "jolt",
+    "slips", "surges", "falls as", "rises as",
+    "ahead of", "as taiwan", "stock index",
+    "yen ahead", "markets focus on",
+)
+
+
+def key_event_has_reliable_date(candidate):
+    return parse_event_date((candidate or {}).get("eventDate")) is not None
+
+
+def key_event_is_current_news_disguised(candidate):
+    """True when title is a news narrative, not a calendar schedule label."""
+    title = str((candidate or {}).get("title") or "").strip().lower()
+    if not title:
+        return False
+    if any(marker in title for marker in _KEY_EVENT_NEWS_DISGUISE_MARKERS):
+        return True
+    return False
+
+
+def key_event_unknown_date_allowed(candidate):
+    """
+    P2-092: UNKNOWN-date rows may appear with when=UNKNOWN for high-value watches only.
+    Do not use generic corporate/earnings/policy fillers to pad to 5.
+    """
+    if key_event_is_current_news_disguised(candidate):
+        return False
+    event_type = str((candidate or {}).get("eventType") or "").strip()
+    if event_type == "central_bank":
+        return True
+    provenance = str((candidate or {}).get("provenance") or "").strip()
+    confidence = str((candidate or {}).get("confidence") or "").strip()
+    # Official schedule evidence without a parseable day (e.g. BLS CPI page).
+    if (
+        provenance == "official"
+        and confidence == "verified"
+        and event_type in ("macro_release", "central_bank", "policy")
+    ):
+        return True
+    return False
+
+
+def key_event_brief_selectable(candidate, brief_date):
+    """Calendar-eligible + Brief quality (dated future, or allowed UNKNOWN-date watch)."""
+    if not calendar_candidate_eligible(candidate, brief_date):
+        return False
+    if key_event_is_current_news_disguised(candidate):
+        return False
+    if key_event_has_reliable_date(candidate):
+        return True
+    return key_event_unknown_date_allowed(candidate)
+
+
 def format_key_event_when(candidate):
-    """Date only unless eventTime already present — never invent time."""
+    """Date only unless eventTime already present — never invent time or guess a day."""
     day = parse_event_date(candidate.get("eventDate"))
     if day is None:
-        return ""
+        return "UNKNOWN"
     time_text = str(candidate.get("eventTime") or "").strip()
     if time_text:
         tz = str(candidate.get("timezone") or "").strip()
@@ -2683,15 +3708,20 @@ def calendar_to_key_event_item(candidate):
         if "尚未官方確認" not in title:
             title = f"{title}（尚未官方確認）"
     status = str(candidate.get("status") or "").strip()
-    if status == "date-uncertain" or parse_event_date(candidate.get("eventDate")) is None:
+    has_date = key_event_has_reliable_date(candidate)
+    if status == "date-uncertain" or not has_date:
         date_status = "unconfirmed"
     elif verified:
         date_status = "confirmed"
     else:
         date_status = "unconfirmed"
+    when = format_key_event_when(candidate)
+    source = candidate.get("source")
+    if source is None or str(source).strip() == "":
+        source = "UNKNOWN"
     return {
         "title": title,
-        "when": format_key_event_when(candidate),
+        "when": when,
         "whyItMatters": key_event_why(candidate),
         "kind": "calendar-event",
         "dateStatus": date_status,
@@ -2699,7 +3729,7 @@ def calendar_to_key_event_item(candidate):
         "provenance": provenance,
         "eventType": str(candidate.get("eventType") or "other"),
         "eventId": str(candidate.get("eventId") or ""),
-        "source": candidate.get("source"),
+        "source": source,
         "sourceUrl": candidate.get("sourceUrl"),
         "researchId": None,
     }
@@ -2753,23 +3783,39 @@ def build_key_events_fallback(by_id=None):
 
 
 def build_key_events(brief_date, previous=None, by_id=None, root=None):
-    """What to Watch from Calendar Store (P2-050). No carry-forward dates."""
+    """What to Watch from Calendar Store (P2-050/P2-092). No carry-forward or guessed dates."""
     _ = previous
     calendar_rows = load_calendar_events(root)
-    eligible = [row for row in calendar_rows if calendar_candidate_eligible(row, brief_date)]
-    if not eligible:
+    if not calendar_rows:
         return build_key_events_fallback(by_id=by_id)
 
-    eligible.sort(key=lambda row: key_event_sort_key(row, brief_date))
+    # P2-092: single ranked list — near dated first, then allowed UNKNOWN-date watches,
+    # then far-dated noise. Never invent dates; never pad with generic UNKNOWN fillers
+    # (those fail key_event_brief_selectable).
+    selectable = [row for row in calendar_rows if key_event_brief_selectable(row, brief_date)]
+    selectable.sort(key=lambda row: key_event_sort_key(row, brief_date))
+
     items = []
     seen_ids = set()
     seen_titles = set()
-    for row in eligible:
+    unknown_date_added = 0
+    # Soft cap: do not flood Brief with UNKNOWN-date rows after near-term dated events.
+    max_unknown_date = 2
+
+    for row in selectable:
+        if len(items) >= MAX_KEY_EVENTS:
+            break
+        is_unknown_date = not key_event_has_reliable_date(row)
+        if is_unknown_date:
+            if unknown_date_added >= max_unknown_date:
+                continue
         event_id = str(row.get("eventId") or "").strip()
         if event_id and event_id in seen_ids:
             continue
         item = calendar_to_key_event_item(row)
         if item is None:
+            continue
+        if not item.get("title") or not item.get("when") or not item.get("source") or not item.get("confidence"):
             continue
         title_key = str(item.get("title") or "").strip().lower()
         if title_key in seen_titles:
@@ -2778,9 +3824,9 @@ def build_key_events(brief_date, previous=None, by_id=None, root=None):
             seen_ids.add(event_id)
         seen_titles.add(title_key)
         items.append(item)
-        if len(items) >= MAX_KEY_EVENTS:
-            break
-    # 0–5 only; do not pad when fewer than 3.
+        if is_unknown_date:
+            unknown_date_added += 1
+
     return items
 
 
@@ -2965,22 +4011,201 @@ def resolve_run_date(root):
     fail("Evidence run missing expectedAsOf")
 
 
+# Rev A2 Morning Brief 基本規格：固定 10 項市場指標（label, evidence instrument, 中文名稱）。
+REVA2_MARKET_TABLE_SPEC = (
+    ("Dow", "DJI", "道瓊工業指數"),
+    ("S&P 500", "SPX", "S&P 500指數"),
+    ("Nasdaq", "Nasdaq", "Nasdaq指數"),
+    ("SOX", "SOX", "SOX 費城半導體指數"),
+    ("TAIEX", "TAIEX", "台灣加權指數"),
+    ("WTI", "WTI", "WTI 西德州原油期貨"),
+    ("Brent", "Brent", "Brent 布蘭特原油期貨"),
+    ("Gold", "Gold", "黃金現貨"),
+    ("Bitcoin", "Bitcoin", "幣安交易所Bitcoin價格"),
+    ("US10Y", "US10Y", "美國 10 年期公債殖利率"),
+)
+REVA2_MISSING = "找不到可靠資料／待確認"
+REVA2_INTERPRETATION_DISCLAIMER = "僅作資訊整理，不構成投資建議"
+
+
+def _reva2_is_missing(value):
+    if value is None:
+        return True
+    text = str(value).strip()
+    if not text:
+        return True
+    return text.upper() == "UNKNOWN"
+
+
+def _reva2_display(value):
+    if _reva2_is_missing(value):
+        return REVA2_MISSING
+    return str(value).strip()
+
+
+def _reva2_source(hit):
+    row = hit.get("row") if isinstance(hit, dict) else None
+    if not isinstance(row, dict):
+        return REVA2_MISSING
+    source = row.get("sourceId") or row.get("source")
+    return _reva2_display(source)
+
+
+def build_reva2_market_table(temperature, by_id):
+    """固定 10 項指標；缺漏或 UNKNOWN 明確標示，不猜補。"""
+    temperature = temperature if isinstance(temperature, dict) else {}
+    by_id = by_id if isinstance(by_id, dict) else {}
+    rows = []
+    for label, instrument, name in REVA2_MARKET_TABLE_SPEC:
+        snapshot = temperature.get(label) if isinstance(temperature.get(label), dict) else {}
+        value = _reva2_display(snapshot.get("value"))
+        change = _reva2_display(snapshot.get("changeDoD"))
+        as_of = _reva2_display(snapshot.get("asOf"))
+        source = _reva2_source(by_id.get(instrument))
+        missing = (
+            value == REVA2_MISSING
+            or change == REVA2_MISSING
+            or as_of == REVA2_MISSING
+            or source == REVA2_MISSING
+        )
+        rows.append({
+            "id": label,
+            "name": name,
+            "value": value,
+            "changeDoD": change,
+            "asOf": as_of,
+            "source": source,
+            "missing": missing,
+        })
+    return rows
+
+
+def build_reva2_market_core_summary(summary, table_rows):
+    """以既有摘要為一段話重點；資料不完整時明確說明缺漏。"""
+    text = str(summary or "").strip()
+    if not text:
+        text = EXEC_EMPTY
+    missing_names = [
+        row.get("name") for row in (table_rows or [])
+        if isinstance(row, dict) and row.get("missing")
+    ]
+    if missing_names:
+        text = (
+            text.rstrip("。")
+            + "。市場資訊表缺漏："
+            + "、".join(missing_names)
+            + "（找不到可靠資料／待確認，未猜補）。"
+        )
+    return text
+
+
+def build_reva2_macro_view(lens):
+    """保留既有宏觀觀點，並標示「我的判讀」（非投資建議）。"""
+    observations = list(lens) if isinstance(lens, list) else []
+    if observations:
+        body = "".join(str(item).strip() for item in observations if str(item).strip())
+    else:
+        body = "目前缺少足夠的利率與風險資產證據，無法形成約束判斷。"
+    interpretation = (
+        "我的判讀："
+        + body
+        + "（"
+        + REVA2_INTERPRETATION_DISCLAIMER
+        + "）"
+    )
+    return {
+        "observations": observations,
+        "myInterpretation": interpretation,
+    }
+
+
+def build_reva2_news_item(item):
+    if not isinstance(item, dict):
+        return {
+            "title": REVA2_MISSING,
+            "source": REVA2_MISSING,
+            "when": REVA2_MISSING,
+            "summary": REVA2_MISSING,
+            "impact": REVA2_MISSING,
+        }
+    title = item.get("newsTitle") or item.get("title")
+    source = item.get("source")
+    when = item.get("publishedTime") or item.get("when")
+    summary = item.get("whatHappened") or item.get("summary")
+    impact = item.get("whyItMatters") or item.get("impact")
+    return {
+        "title": _reva2_display(title),
+        "source": _reva2_display(source),
+        "when": _reva2_display(when),
+        "summary": _reva2_display(summary),
+        "impact": _reva2_display(impact),
+    }
+
+
+def build_reva2_news_top5(items, empty_note):
+    rows = [build_reva2_news_item(item) for item in (items or [])[:5]]
+    note = None
+    if not rows:
+        note = empty_note or REVA2_MISSING
+    return {"items": rows, "note": note}
+
+
+def build_reva2_upcoming_notes(events):
+    items = []
+    for event in (events or []):
+        if not isinstance(event, dict):
+            continue
+        items.append({
+            "title": _reva2_display(event.get("title")),
+            "when": _reva2_display(event.get("when")),
+            "whyItMatters": _reva2_display(event.get("whyItMatters")),
+            "eventType": _reva2_display(event.get("eventType")),
+            "source": _reva2_display(event.get("source")),
+            "dateStatus": _reva2_display(event.get("dateStatus")),
+        })
+    note = None
+    if not items:
+        note = "目前沒有可靠的後續事件、財報、央行會議或數據公布提醒。"
+    return {"items": items, "note": note}
+
+
+def build_reva2(summary, temperature, by_id, lens, global_items, taiwan_items, events):
+    """每日財經新聞統整指令（Rev A2）六大核心結構。"""
+    market_table = build_reva2_market_table(temperature, by_id)
+    return {
+        "spec": "每日財經新聞統整指令（Rev A2）",
+        "marketCoreSummary": build_reva2_market_core_summary(summary, market_table),
+        "marketTable": market_table,
+        "macroView": build_reva2_macro_view(lens),
+        "taiwanTop5": build_reva2_news_top5(taiwan_items, TAIWAN_INSUFFICIENT),
+        "globalTop5": build_reva2_news_top5(global_items, GLOBAL_INSUFFICIENT),
+        "upcomingNotes": build_reva2_upcoming_notes(events),
+    }
+
+
 def build_brief(root, evidence, previous):
     date = resolve_run_date(root)
     valued = [item for item in evidence.values() if is_valued(item)]
     if not valued:
         fail("no valued Evidence asOf found")
+    # P2-MB-F01 Step 2C: reuse Step 2A classify — do not invent a second freshness system.
+    freshness = resolve_handoff_freshness(root, date)
     selected, excluded = select_evidence(root, evidence, date)
     by_id = selected_map(selected)
 
     temperature = build_market_temperature(by_id, root=root)
 
-    # P2-045B: market-news layer (Exec/Global/Taiwan) vs personal Today layer.
+    # P2-045B/P2-105: market-news layer — Global/Taiwan finals first; Exec derives from them.
+    # STALE/INCOMPLETE: still collect honestly; Exec/Today today-class filter prevents fake「今日」.
     market_global_packets = collect_market_section_events(root, date, region="global")
     market_taiwan_packets = collect_market_section_events(root, date, region="taiwan")
     today_packets = collect_today_candidate_events(root, date)
     elevate_packets = list(today_packets)
-    executive_packets = collect_executive_events(root, date)
+    executive_packets = collect_executive_events(
+        root,
+        date,
+        section_packets=list(market_global_packets) + list(market_taiwan_packets),
+    )
 
     relationships = build_cross_relationships(by_id)
     summary, exec_blocks = build_executive_summary(
@@ -3064,8 +4289,19 @@ def build_brief(root, evidence, previous):
     )
     temperature_note = compose_temperature_note(by_id)
 
+    rev_a2 = build_reva2(
+        summary,
+        temperature,
+        by_id,
+        lens,
+        global_items,
+        taiwan_items,
+        events,
+    )
+
     return {
         "date": date,
+        "freshness": freshness,
         "executiveSummary": summary,
         "macroDecisionLens": lens,
         "marketTemperature": temperature,
@@ -3077,6 +4313,7 @@ def build_brief(root, evidence, previous):
         "today3Things": things,
         "opportunityRadar": radar_ids(root),
         "opportunityRadarException": False,
+        "revA2": rev_a2,
         "_selection": {
             "selected": [item["instrument"] for item in selected],
             "excluded": [item["instrument"] for item in excluded],
@@ -3086,6 +4323,7 @@ def build_brief(root, evidence, previous):
             ],
             "todayEvents": [packet["eventId"] for packet in elevate_packets],
             "executiveEvents": [packet["eventId"] for packet in executive_packets],
+            "freshnessStatus": freshness.get("status") if isinstance(freshness, dict) else None,
         },
     }
 
@@ -3109,15 +4347,22 @@ def main(argv):
     for key in CANONICAL_FIELDS:
         if key not in brief:
             fail("generator omitted canonical field: " + key)
+    # freshness is additive canonical (SPEC §7.5); required for honesty, not in legacy CANONICAL_FIELDS.
+    if not isinstance(brief.get("freshness"), dict) or not brief["freshness"].get("status"):
+        fail("generator omitted canonical freshness")
     write_json(dest, brief)
     print("BRIEF_GEN_OK")
     print("date=" + brief["date"])
     print("runDate=" + brief["date"])
+    print("freshness.status=" + str(brief["freshness"].get("status") or ""))
+    print("freshness.handoffAsOf=" + str(brief["freshness"].get("handoffAsOf") or ""))
     print("dest=" + dest)
     print("instruments=" + ",".join(sorted(evidence.keys())))
     print("selected=" + ",".join(selection.get("selected") or []))
     print("excluded=" + ",".join(selection.get("excluded") or []))
     print("events=" + ",".join(selection.get("events") or []))
+    print("executiveEvents=" + ",".join(selection.get("executiveEvents") or []))
+    print("todayEvents=" + ",".join(selection.get("todayEvents") or []))
     return 0
 
 

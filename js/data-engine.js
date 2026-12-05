@@ -5,6 +5,29 @@ const DataEngine = {
   investmentThesis: null,
   investmentCases: null,
   researchCards: {},
+  morningBriefAvailable: false,
+  morningBriefUpdateStatus: null,
+  morningBriefTaskDefinition: null,
+
+  // Must equal scripts/morning-brief-task.definition.json; used only when that file cannot be read.
+  MORNING_BRIEF_SCHEDULE_FALLBACK: { triggerAt: '08:00', expectedTimeZoneId: 'Taipei Standard Time', executionTimeLimitMinutes: 30 },
+  // Fixed offsets: only zones without daylight saving may be listed.
+  MORNING_BRIEF_TZ_OFFSET_MINUTES: { 'Taipei Standard Time': 480 },
+  MORNING_BRIEF_FRESHNESS_STATUSES: ['FRESH', 'NO_NEW_NEWS', 'STALE', 'INCOMPLETE'],
+  REVA2_MISSING: '找不到可靠資料／待確認',
+  REVA2_DISCLAIMER: '僅作資訊整理，不構成投資建議',
+  REVA2_MARKET_TABLE_SPEC: [
+    { id: 'Dow', name: '道瓊工業指數' },
+    { id: 'S&P 500', name: 'S&P 500指數' },
+    { id: 'Nasdaq', name: 'Nasdaq指數' },
+    { id: 'SOX', name: 'SOX 費城半導體指數' },
+    { id: 'TAIEX', name: '台灣加權指數' },
+    { id: 'WTI', name: 'WTI 西德州原油期貨' },
+    { id: 'Brent', name: 'Brent 布蘭特原油期貨' },
+    { id: 'Gold', name: '黃金現貨' },
+    { id: 'Bitcoin', name: '幣安交易所Bitcoin價格' },
+    { id: 'US10Y', name: '美國 10 年期公債殖利率' }
+  ],
 
   emptyCaseStore() {
     return { schemaVersion: '1.0', updated: null, cases: [] };
@@ -21,6 +44,7 @@ const DataEngine = {
     ]);
     this.morningBrief = this.normalizeMorningBrief(morningBrief);
     this.morningBriefHome = this.morningBrief;
+    this.morningBriefAvailable = true;
     this.opportunityRadar = opportunityRadar;
     this.investmentThesis = investmentThesis;
     this.investmentCases = investmentCases && Array.isArray(investmentCases.cases)
@@ -70,16 +94,152 @@ const DataEngine = {
   },
 
   async loadMorningBrief() {
-    try {
-      const response = await fetch('data/morning-brief.json?t=' + Date.now());
-      this.morningBriefHome = response.ok
-        ? this.normalizeMorningBrief(await response.json())
-        : this.emptyMorningBrief();
-    } catch (_) {
-      this.morningBriefHome = this.emptyMorningBrief();
-    }
+    const fetchJson = async (path) => {
+      try {
+        const response = await fetch(path + '?t=' + Date.now());
+        if (!response.ok) return null;
+        const body = await response.json();
+        return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const [brief, updateStatus, taskDefinition] = await Promise.all([
+      fetchJson('data/morning-brief.json'),
+      fetchJson('data/morning-brief-update-status.json'),
+      fetchJson('scripts/morning-brief-task.definition.json')
+    ]);
+    this.morningBriefAvailable = !!brief;
+    this.morningBriefHome = brief ? this.normalizeMorningBrief(brief) : this.emptyMorningBrief();
+    this.morningBriefUpdateStatus = updateStatus;
+    this.morningBriefTaskDefinition = taskDefinition;
     this.morningBrief = this.morningBriefHome;
     return this.morningBriefHome;
+  },
+
+  currentTime() {
+    return new Date();
+  },
+
+  morningBriefSchedule(taskDefinition) {
+    const fallback = { ...this.MORNING_BRIEF_SCHEDULE_FALLBACK, source: 'fallback' };
+    const trigger = taskDefinition && taskDefinition.trigger;
+    const settings = taskDefinition && taskDefinition.settings;
+    if (!trigger || !settings) return fallback;
+    const triggerAt = String(trigger.at || '');
+    const zone = String(trigger.expectedTimeZoneId || '');
+    const limit = Number(settings.executionTimeLimitMinutes);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(triggerAt)
+      || !Object.prototype.hasOwnProperty.call(this.MORNING_BRIEF_TZ_OFFSET_MINUTES, zone)
+      || !Number.isFinite(limit) || limit < 0) {
+      return fallback;
+    }
+    return { triggerAt, expectedTimeZoneId: zone, executionTimeLimitMinutes: limit, source: 'definition' };
+  },
+
+  // Brief date of the latest scheduled run whose deadline (trigger + execution limit) has passed.
+  expectedMorningBriefDate(now, schedule) {
+    const offset = this.MORNING_BRIEF_TZ_OFFSET_MINUTES[schedule.expectedTimeZoneId];
+    const nowMs = now instanceof Date ? now.getTime() : NaN;
+    if (offset == null || !Number.isFinite(nowMs)) return null;
+    const [hh, mm] = schedule.triggerAt.split(':').map(Number);
+    const zoned = new Date(nowMs + offset * 60000);
+    const zonedMidnight = Date.UTC(zoned.getUTCFullYear(), zoned.getUTCMonth(), zoned.getUTCDate());
+    const limitMs = schedule.executionTimeLimitMinutes * 60000;
+    for (let daysBack = 0; daysBack <= 3; daysBack += 1) {
+      const triggerMs = zonedMidnight - daysBack * 86400000 + (hh * 60 + mm - offset) * 60000;
+      if (triggerMs + limitMs <= nowMs) return new Date(triggerMs).toISOString().slice(0, 10);
+    }
+    return null;
+  },
+
+  resolveBriefFreshnessDisplay({ brief, available, updateStatus, taskDefinition, now }) {
+    const expectedBriefDate = this.expectedMorningBriefDate(now, this.morningBriefSchedule(taskDefinition));
+    const briefDate = available && brief && brief.date ? String(brief.date) : null;
+    const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+    const lagDays = briefDate && expectedBriefDate && isoDay.test(briefDate)
+      ? Math.max(0, Math.round((Date.parse(expectedBriefDate) - Date.parse(briefDate)) / 86400000))
+      : null;
+    const result = (status, reason) => ({ status, reason, briefDate, expectedBriefDate, lagDays });
+
+    if (!available || !brief) return result('INCOMPLETE', 'brief_unavailable');
+    if (updateStatus && updateStatus.ok === false) {
+      const failed = updateStatus.freshness && updateStatus.freshness.status;
+      const stage = String(updateStatus.stage || 'unknown');
+      return result(failed === 'STALE' || failed === 'INCOMPLETE' ? failed : 'INCOMPLETE', 'update_failed:' + stage);
+    }
+    if (!briefDate || (expectedBriefDate && briefDate < expectedBriefDate)) {
+      return result('INCOMPLETE', 'update_not_run');
+    }
+    const canonical = brief.freshness && brief.freshness.status;
+    if (!this.MORNING_BRIEF_FRESHNESS_STATUSES.includes(canonical)) return result('INCOMPLETE', 'freshness_missing');
+    const reasons = { FRESH: 'fresh', NO_NEW_NEWS: 'no_new_news', STALE: 'freshness_stale', INCOMPLETE: 'freshness_incomplete' };
+    return result(canonical, reasons[canonical]);
+  },
+
+  morningBriefFreshnessReasonText(display) {
+    const reason = String(display.reason || '');
+    if (reason.startsWith('update_failed:')) {
+      return '最近一次更新失敗（階段：' + reason.slice('update_failed:'.length) + '），以下保留舊 Brief 內容';
+    }
+    const texts = {
+      update_not_run: '排程更新尚未執行或未成功完成，以下保留舊 Brief 內容',
+      freshness_missing: 'Brief 缺少新鮮度標記，無法確認是否為最新',
+      freshness_stale: '新聞內容已超過新鮮度窗口',
+      freshness_incomplete: '資料完整性無法確認',
+      brief_unavailable: '無法讀取 Brief',
+      no_new_news: '新聞來源已確認今日沒有新新聞'
+    };
+    return texts[reason] || reason;
+  },
+
+  renderMorningBriefFreshness(display) {
+    const dateEl = document.getElementById('morningBriefDate');
+    const anchor = dateEl && dateEl.closest('.morning-brief-date');
+    if (!anchor) return null;
+    let banner = document.getElementById('morningBriefFreshness');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'morningBriefFreshness';
+      anchor.insertAdjacentElement('afterend', banner);
+    }
+    banner.dataset.status = display.status;
+    banner.dataset.reason = display.reason;
+    banner.dataset.briefDate = display.briefDate || '';
+    banner.dataset.expectedBriefDate = display.expectedBriefDate || '';
+    if (display.status === 'FRESH') {
+      banner.className = 'morning-brief-freshness';
+      banner.hidden = true;
+      banner.removeAttribute('role');
+      banner.textContent = '';
+      return banner;
+    }
+    const warn = display.status === 'STALE' || display.status === 'INCOMPLETE';
+    const reasonText = this.morningBriefFreshnessReasonText(display);
+    banner.hidden = false;
+    banner.className = 'morning-brief-freshness ' + (warn ? 'morning-brief-freshness-warn' : 'morning-brief-freshness-info');
+    if (warn) banner.setAttribute('role', 'alert');
+    else banner.removeAttribute('role');
+    if (!warn) {
+      banner.textContent = `${reasonText}（Brief 日期：${display.briefDate || '--'}）`;
+      return banner;
+    }
+    const lag = display.lagDays > 0 ? `（落後 ${display.lagDays} 天）` : '';
+    banner.textContent = `此 Brief 不是最新狀態（${display.status}）：${reasonText}。`
+      + `目前 Brief 日期：${display.briefDate || '--'}；應有日期：${display.expectedBriefDate || '--'}${lag}；原因：${display.reason}`;
+    return banner;
+  },
+
+  emptyRevA2() {
+    return {
+      spec: null,
+      marketCoreSummary: null,
+      marketTable: [],
+      macroView: { observations: [], myInterpretation: null },
+      taiwanTop5: { items: [], note: null },
+      globalTop5: { items: [], note: null },
+      upcomingNotes: { items: [], note: null }
+    };
   },
 
   emptyMorningBrief() {
@@ -96,7 +256,9 @@ const DataEngine = {
       upcomingEvents: [],
       today3Things: [],
       opportunityRadar: [],
-      opportunityRadarException: false
+      opportunityRadarException: false,
+      freshness: null,
+      revA2: this.emptyRevA2()
     };
   },
 
@@ -153,8 +315,387 @@ const DataEngine = {
         ? raw.today3Things
         : (Array.isArray(raw.todaysThreeThings) ? raw.todaysThreeThings : []),
       opportunityRadar: Array.isArray(raw.opportunityRadar) ? raw.opportunityRadar : [],
-      opportunityRadarException: raw.opportunityRadarException === true
+      opportunityRadarException: raw.opportunityRadarException === true,
+      freshness: raw.freshness && typeof raw.freshness === 'object' && !Array.isArray(raw.freshness)
+        ? raw.freshness
+        : null,
+      aiMeta: raw.aiMeta && typeof raw.aiMeta === 'object' && !Array.isArray(raw.aiMeta)
+        ? raw.aiMeta
+        : null,
+      revA2: this.normalizeRevA2(raw.revA2)
     };
+  },
+
+  normalizeRevA2NewsBlock(raw) {
+    if (Array.isArray(raw)) {
+      return {
+        items: raw.filter((item) => item && typeof item === 'object' && !Array.isArray(item)),
+        note: null
+      };
+    }
+    if (raw && typeof raw === 'object') {
+      return {
+        items: Array.isArray(raw.items)
+          ? raw.items.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+          : [],
+        note: raw.note != null && String(raw.note).trim() ? String(raw.note) : null
+      };
+    }
+    return { items: [], note: null };
+  },
+
+  normalizeRevA2(raw) {
+    const empty = this.emptyRevA2();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return empty;
+    let macroView = empty.macroView;
+    if (Array.isArray(raw.macroView)) {
+      macroView = { dimensions: [], causalChain: null, observations: raw.macroView, myInterpretation: null };
+    } else if (raw.macroView && typeof raw.macroView === 'object') {
+      macroView = {
+        dimensions: Array.isArray(raw.macroView.dimensions)
+          ? raw.macroView.dimensions.filter((d) => d && typeof d === 'object')
+          : [],
+        causalChain: raw.macroView.causalChain != null && String(raw.macroView.causalChain).trim()
+          ? String(raw.macroView.causalChain).trim()
+          : null,
+        observations: Array.isArray(raw.macroView.observations) ? raw.macroView.observations : [],
+        myInterpretation: raw.macroView.myInterpretation != null
+          ? String(raw.macroView.myInterpretation)
+          : null
+      };
+    }
+    let upcomingNotes = empty.upcomingNotes;
+    if (Array.isArray(raw.upcomingNotes)) {
+      upcomingNotes = this.normalizeRevA2NewsBlock(raw.upcomingNotes);
+    } else if (raw.upcomingNotes && typeof raw.upcomingNotes === 'object') {
+      upcomingNotes = this.normalizeRevA2NewsBlock(raw.upcomingNotes);
+      if (raw.upcomingNotes.watchReminder != null && String(raw.upcomingNotes.watchReminder).trim()) {
+        upcomingNotes.watchReminder = String(raw.upcomingNotes.watchReminder).trim();
+      }
+      if (raw.upcomingNotes.disclaimer != null && String(raw.upcomingNotes.disclaimer).trim()) {
+        upcomingNotes.disclaimer = String(raw.upcomingNotes.disclaimer).trim();
+      }
+    }
+    return {
+      spec: raw.spec != null && String(raw.spec).trim() ? String(raw.spec) : empty.spec,
+      version: raw.version != null && String(raw.version).trim() ? String(raw.version).trim() : null,
+      marketCoreSummary: raw.marketCoreSummary != null ? String(raw.marketCoreSummary) : null,
+      marketTable: Array.isArray(raw.marketTable)
+        ? raw.marketTable.filter((row) => row && typeof row === 'object' && !Array.isArray(row))
+        : [],
+      macroView,
+      taiwanTop5: this.normalizeRevA2NewsBlock(raw.taiwanTop5),
+      globalTop5: this.normalizeRevA2NewsBlock(raw.globalTop5),
+      upcomingNotes
+    };
+  },
+
+  reva2Display(value) {
+    const text = value == null ? '' : String(value).trim();
+    if (!text || text.toUpperCase() === 'UNKNOWN' || text === '--') return this.REVA2_MISSING;
+    return text;
+  },
+
+  resolveRevA2MarketTable(brief) {
+    const rev = (brief && brief.revA2) || this.emptyRevA2();
+    const byId = {};
+    (rev.marketTable || []).forEach((row) => {
+      const id = String(row && row.id != null ? row.id : '').trim();
+      if (id) byId[id] = row;
+    });
+    const temp = (brief && brief.marketTemperature) || {};
+    return this.REVA2_MARKET_TABLE_SPEC.map((spec) => {
+      const row = byId[spec.id] || {};
+      const snap = temp[spec.id] && typeof temp[spec.id] === 'object' ? temp[spec.id] : {};
+      return {
+        id: spec.id,
+        name: String(row.name || spec.name),
+        value: row.value != null ? row.value : snap.value,
+        changeDoD: row.changeDoD != null ? row.changeDoD : snap.changeDoD,
+        asOf: row.asOf != null ? row.asOf : snap.asOf,
+        source: row.source
+      };
+    });
+  },
+
+  mapLegacyNewsToRevA2(item) {
+    if (!item || typeof item !== 'object') {
+      return {
+        title: this.REVA2_MISSING,
+        source: this.REVA2_MISSING,
+        when: this.REVA2_MISSING,
+        summary: this.REVA2_MISSING,
+        impact: this.REVA2_MISSING
+      };
+    }
+    const title = String(item.title || '').trim().split('\n')[0].trim();
+    return {
+      title: item.newsTitle || title,
+      source: item.source,
+      when: item.publishedTime || item.when,
+      summary: item.whatHappened || item.summary,
+      impact: item.whyItMatters || item.impact
+    };
+  },
+
+  renderRevA2Empty(listEl, text) {
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const li = document.createElement('li');
+    li.className = 'morning-brief-static brief-scan-empty';
+    li.textContent = text || this.REVA2_MISSING;
+    listEl.appendChild(li);
+  },
+
+  renderRevA2CoreSummary(data) {
+    const el = document.getElementById('morningRevA2CoreSummary');
+    if (el) {
+      const rev = (data && data.revA2) || this.emptyRevA2();
+      const text = String(
+        rev.marketCoreSummary
+        || (data && data.executiveSummary)
+        || (data && data.summary)
+        || ''
+      ).trim();
+      el.textContent = text || this.REVA2_MISSING;
+    }
+    const badge = document.getElementById('morningBriefSpecBadge');
+    if (badge) {
+      const rev = (data && data.revA2) || {};
+      const aiMeta = (data && data.aiMeta) || {};
+      if (aiMeta.enabled || rev.version === 'Rev A8') {
+        badge.textContent = rev.spec || 'Rev A8｜AI 即時搜尋增強';
+        badge.style.display = 'inline-block';
+      } else {
+        badge.textContent = '';
+        badge.style.display = 'none';
+      }
+    }
+  },
+
+  renderRevA2MarketTable(data) {
+    const table = document.getElementById('morningRevA2MarketTable');
+    const body = table && table.tBodies && table.tBodies[0]
+      ? table.tBodies[0]
+      : (table ? table.querySelector('tbody') : null);
+    if (!body) return;
+    body.innerHTML = '';
+    this.resolveRevA2MarketTable(data).forEach((row) => {
+      const tr = document.createElement('tr');
+      const cells = [
+        row.name,
+        this.reva2Display(row.value),
+        this.reva2Display(row.changeDoD),
+        this.reva2Display(row.asOf),
+        this.reva2Display(row.source)
+      ];
+      cells.forEach((value, index) => {
+        const td = document.createElement(index === 0 ? 'th' : 'td');
+        if (index === 0) td.scope = 'row';
+        td.textContent = value;
+        if (index > 0 && (value === this.REVA2_MISSING || value === '[UNSOURCED]')) {
+          td.className = 'reva2-missing';
+        }
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  },
+
+  renderRevA2MacroView(data) {
+    const rev = (data && data.revA2) || this.emptyRevA2();
+    const macro = rev.macroView || {};
+
+    const dimsEl = document.getElementById('morningRevA8MacroDimensions');
+    if (dimsEl) {
+      dimsEl.innerHTML = '';
+      const dims = Array.isArray(macro.dimensions) ? macro.dimensions : [];
+      if (dims.length) {
+        dimsEl.style.display = 'block';
+        dims.forEach((dim) => {
+          const li = document.createElement('li');
+          li.className = 'morning-brief-static reva8-macro-dim-item';
+          const label = document.createElement('strong');
+          label.textContent = String(dim.label || dim.key || '') + '：';
+          li.appendChild(label);
+          li.appendChild(document.createTextNode(this.reva2Display(dim.text)));
+          dimsEl.appendChild(li);
+        });
+      } else {
+        dimsEl.style.display = 'none';
+      }
+    }
+
+    const chainEl = document.getElementById('morningRevA8CausalChain');
+    if (chainEl) {
+      const chain = String(macro.causalChain || '').trim();
+      if (chain) {
+        chainEl.innerHTML = '';
+        const title = document.createElement('strong');
+        title.textContent = '【因果傳導速覽】';
+        chainEl.appendChild(title);
+        chainEl.appendChild(document.createTextNode(chain));
+        chainEl.style.display = 'block';
+      } else {
+        chainEl.textContent = '';
+        chainEl.style.display = 'none';
+      }
+    }
+
+    const el = document.getElementById('morningRevA2Interpretation');
+    if (!el) return;
+    let interpretation = String(macro.myInterpretation || '').trim();
+    if (!interpretation) {
+      const observations = Array.isArray(macro.observations) ? macro.observations : [];
+      const fallbackLens = Array.isArray(data && data.macroDecisionLens) ? data.macroDecisionLens : [];
+      const body = (observations.length ? observations : fallbackLens)
+        .map((item) => String(item || '').trim())
+        .filter(Boolean)
+        .join('');
+      interpretation = body
+        ? ('我的判讀：' + body)
+        : ('我的判讀：' + this.REVA2_MISSING);
+    }
+    if (interpretation.indexOf('我的判讀') < 0) {
+      interpretation = '【我的判讀】' + interpretation;
+    }
+    if (interpretation.indexOf(this.REVA2_DISCLAIMER) < 0 && interpretation.indexOf('不構成') < 0) {
+      interpretation += '（' + this.REVA2_DISCLAIMER + '）';
+    }
+    el.textContent = interpretation;
+  },
+
+  renderRevA2NewsList(listId, block, fallbackItems, emptyNote, onOpenResearch) {
+    const listEl = document.getElementById(listId);
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const sourceBlock = block && typeof block === 'object' ? block : { items: [], note: null };
+    let items = Array.isArray(sourceBlock.items) ? sourceBlock.items.slice(0, 5) : [];
+    if (!items.length && Array.isArray(fallbackItems) && fallbackItems.length) {
+      items = fallbackItems.slice(0, 5).map((item) => this.mapLegacyNewsToRevA2(item));
+    }
+    if (!items.length) {
+      this.renderRevA2Empty(listEl, sourceBlock.note || emptyNote || this.REVA2_MISSING);
+      return;
+    }
+    items.forEach((raw, idx) => {
+      const item = raw && typeof raw === 'object' ? raw : {};
+      const li = document.createElement('li');
+      li.className = 'morning-brief-static reva2-news-card';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'reva2-news-title';
+      const rankNum = item.rank || (idx + 1);
+      titleEl.textContent = `${rankNum}. ${this.reva2Display(item.title || item.newsTitle)}`;
+      li.appendChild(titleEl);
+      const meta = document.createElement('div');
+      meta.className = 'reva2-news-meta';
+      meta.textContent = '來源：' + this.reva2Display(item.source)
+        + '｜時間：' + this.reva2Display(item.when || item.publishedTime);
+      if (item.researchId) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'reva8-research-pill';
+        pill.textContent = '關聯研究卡：' + item.researchId;
+        pill.onclick = (ev) => {
+          ev.stopPropagation();
+          if (typeof onOpenResearch === 'function') onOpenResearch(item.researchId);
+        };
+        meta.appendChild(document.createTextNode(' '));
+        meta.appendChild(pill);
+      }
+      li.appendChild(meta);
+      const summary = this.reva2Display(item.summary || item.whatHappened);
+      const impact = this.reva2Display(item.impact || item.whyItMatters);
+      const summaryEl = document.createElement('div');
+      summaryEl.className = 'reva2-news-summary';
+      summaryEl.textContent = '摘要：' + summary;
+      li.appendChild(summaryEl);
+      const impactEl = document.createElement('div');
+      impactEl.className = 'reva2-news-impact';
+      impactEl.textContent = '可能影響：' + (impact === this.REVA2_MISSING && summary !== this.REVA2_MISSING
+        ? summary
+        : impact);
+      li.appendChild(impactEl);
+      listEl.appendChild(li);
+    });
+  },
+
+  renderRevA2Upcoming(data) {
+    const listEl = document.getElementById('morningRevA2Upcoming');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const rev = (data && data.revA2) || this.emptyRevA2();
+    const block = rev.upcomingNotes || { items: [], note: null };
+    let items = Array.isArray(block.items) ? block.items : [];
+    if (!items.length && Array.isArray(data && data.upcomingEvents)) {
+      items = data.upcomingEvents.filter((item) => item && typeof item === 'object');
+    }
+    const reminderEl = document.getElementById('morningRevA8WatchReminder');
+    if (reminderEl) {
+      const reminder = String(block.watchReminder || '').trim();
+      if (reminder) {
+        reminderEl.textContent = '觀察提醒：' + reminder + '（' + (block.disclaimer || this.REVA2_DISCLAIMER) + '）';
+        reminderEl.style.display = 'block';
+      } else {
+        reminderEl.textContent = '';
+        reminderEl.style.display = 'none';
+      }
+    }
+    if (!items.length) {
+      this.renderRevA2Empty(listEl, block.note || '目前沒有可靠的後續事件、財報、央行會議或數據公布提醒。');
+      return;
+    }
+    items.forEach((raw) => {
+      const item = raw && typeof raw === 'object' ? raw : {};
+      const li = document.createElement('li');
+      li.className = 'morning-brief-static reva2-upcoming-card';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'reva2-upcoming-title';
+      if (item.riskLight || item.riskLevel) {
+        const riskLevel = String(item.riskLevel || 'medium').toLowerCase();
+        const badge = document.createElement('span');
+        badge.className = 'reva8-risk-badge reva8-risk-' + riskLevel;
+        badge.textContent = (item.riskLight || '🟡') + ' ' + (item.riskLabel || riskLevel);
+        titleEl.appendChild(badge);
+        titleEl.appendChild(document.createTextNode(' '));
+      }
+      titleEl.appendChild(document.createTextNode(this.reva2Display(item.title)));
+      li.appendChild(titleEl);
+      const meta = document.createElement('div');
+      meta.className = 'reva2-upcoming-meta';
+      meta.textContent = '時間：' + this.reva2Display(item.when)
+        + '｜來源：' + this.reva2Display(item.source);
+      li.appendChild(meta);
+      const why = this.reva2Display(item.whyItMatters);
+      const whyEl = document.createElement('div');
+      whyEl.className = 'reva2-upcoming-why';
+      whyEl.textContent = '為什麼要注意：' + why;
+      li.appendChild(whyEl);
+      listEl.appendChild(li);
+    });
+  },
+
+  renderRevA2(data, onOpenResearch) {
+    const brief = data || this.emptyMorningBrief();
+    const rev = brief.revA2 || this.emptyRevA2();
+    this.renderRevA2CoreSummary(brief);
+    this.renderRevA2MarketTable(brief);
+    this.renderRevA2MacroView(brief);
+    this.renderRevA2NewsList(
+      'morningRevA2TaiwanTop5',
+      rev.taiwanTop5,
+      brief.taiwanMarketAndNews && brief.taiwanMarketAndNews.items,
+      '目前沒有足夠的台灣新聞項目可列入前五則。',
+      onOpenResearch
+    );
+    this.renderRevA2NewsList(
+      'morningRevA2GlobalTop5',
+      rev.globalTop5,
+      brief.globalMarketAndNews && brief.globalMarketAndNews.items,
+      '目前沒有足夠的全球新聞項目可列入前五則。',
+      onOpenResearch
+    );
+    this.renderRevA2Upcoming(brief);
   },
 
   collectMorningBriefResearchIds(data) {
@@ -239,6 +780,21 @@ const DataEngine = {
     return text + '｜' + date;
   },
 
+  briefChangeText(changeDoD) {
+    const raw = changeDoD == null ? '' : String(changeDoD).trim();
+    if (!raw || raw === 'unavailable') return 'UNKNOWN';
+    return raw;
+  },
+
+  briefChangeDisplay(changeDoD, changeDoDPercent) {
+    const changeText = this.briefChangeText(changeDoD);
+    const percentText = this.briefChangeText(changeDoDPercent);
+    if (changeText === 'UNKNOWN' && percentText === 'UNKNOWN') return 'UNKNOWN';
+    if (changeText === 'UNKNOWN') return percentText;
+    if (percentText === 'UNKNOWN') return `${changeText} (UNKNOWN)`;
+    return `${changeText} (${percentText})`;
+  },
+
   briefCanonName(name) {
     const n = String(name || '');
     if (n === 'S&P 500' || n === 'SPX') return 'SPX';
@@ -298,6 +854,238 @@ const DataEngine = {
     const limit = maxLen || 110;
     if (clean.length <= limit) return clean;
     return clean.slice(0, Math.max(0, limit - 1)).trim() + '…';
+  },
+
+  /** P2-105A: collapse redundant 尚未確認 / UNKNOWN copy for first-layer scan. */
+  briefSimplifyPendingCopy(text) {
+    let t = String(text || '').trim();
+    if (!t) return '';
+    t = t.replace(/^(尚未確認|待確認)[:：]\s*/u, '');
+    t = t.replace(/目前尚未確認/g, '');
+    t = t.replace(/目前仍\s*UNKNOWN/gi, '');
+    t = t.replace(/\bUNKNOWN\b/gi, '');
+    t = t.replace(/(尚未確認|待確認)[:：]/g, '');
+    t = t.replace(/[；;]{2,}/g, '；');
+    t = t.replace(/[。．]{2,}/g, '。');
+    t = t.replace(/[ \t]{2,}/g, ' ');
+    t = t.replace(/^[；;。．、\s]+|[；;。．、\s]+$/g, '').trim();
+    if (!t) return '';
+    return '待確認：' + t;
+  },
+
+  /** P2-106: Today attention fingerprint — same mention/change → one card. */
+  todayItemFingerprint(item) {
+    if (item == null) return '';
+    if (typeof item === 'string') return item.trim().slice(0, 80).toLowerCase();
+    const explicit = String(item.todayFingerprint || '').trim();
+    if (explicit) return explicit.toLowerCase();
+    const what = String(item.whatHappened || '').trim();
+    const titled = String(item.title || '').trim().split('\n')[0].trim();
+    const core = what || titled;
+    if (/主體[／/]?主題提及/.test(core)) {
+      const m = core.match(/[（(]([^）)]+)[）)]/);
+      return 'mention:' + String(m ? m[1] : core).trim().toLowerCase();
+    }
+    const why = String(item.whyItMatters || '').trim().slice(0, 40);
+    const eid = String(
+      item.eventRef
+      || (Array.isArray(item.evidence) && item.evidence[0])
+      || item.researchId
+      || ''
+    ).trim();
+    return [core.slice(0, 60), why, eid].filter(Boolean).join('|').toLowerCase();
+  },
+
+  isWeakTodayMention(item) {
+    if (!item || typeof item === 'string') return false;
+    const what = String(item.whatHappened || item.title || '');
+    const why = String(item.whyItMatters || '');
+    const blob = (what + ' ' + why).toLowerCase();
+    if (/主體[／/]?主題提及/.test(what)) return true;
+    if (blob.includes('market evidence 不足') || blob.includes('無法形成 event-conditioned')) return true;
+    return false;
+  },
+
+  dedupeTodayItems(items) {
+    const seen = {};
+    const out = [];
+    (items || []).forEach((item) => {
+      if (item == null) return;
+      if (out.length >= 3) return;
+      if (this.isWeakTodayMention(item)) return;
+      const key = this.todayItemFingerprint(item);
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      out.push(item);
+    });
+    return out.slice(0, 3);
+  },
+
+  appendTodayAttentionCard(listEl, item) {
+    const li = document.createElement('li');
+    li.className = 'morning-brief-static brief-today-card';
+    const headline = document.createElement('div');
+    headline.className = 'brief-today-headline';
+    let title = '';
+    let what = '';
+    let why = '';
+    let next = '';
+    let action = '';
+    let evidenceLines = [];
+    if (typeof item === 'string') {
+      title = item.trim();
+    } else {
+      title = String(item.title || '').trim().split('\n')[0].trim();
+      what = String(item.whatHappened || '').trim();
+      why = String(item.whyItMatters || '').trim();
+      next = String(item.nextResearchImplication || '').trim();
+      action = String(item.nextAction || '').trim();
+      if (Array.isArray(item.evidenceLines)) {
+        evidenceLines = item.evidenceLines.map((x) => String(x || '').trim()).filter(Boolean);
+      }
+      if (!evidenceLines.length && Array.isArray(item.evidence)) {
+        evidenceLines = item.evidence.slice(0, 3).map((x) => 'FACT｜' + String(x));
+      }
+      const prose = String(item.readerProse || item.text || '').trim();
+      if (!title || title === prose) {
+        title = what || title || '今日投資意義變化';
+      }
+    }
+    headline.textContent = title;
+    li.appendChild(headline);
+    const addRow = (label, bodyText, extraClass) => {
+      if (!bodyText) return;
+      const row = document.createElement('div');
+      row.className = 'brief-today-row' + (extraClass ? ' ' + extraClass : '');
+      const lab = document.createElement('span');
+      lab.className = 'brief-today-label';
+      lab.textContent = label;
+      row.appendChild(lab);
+      const body = document.createElement(extraClass === 'brief-today-evidence' ? 'div' : 'span');
+      if (extraClass === 'brief-today-evidence') {
+        body.className = 'brief-today-evidence-list';
+        String(bodyText).split('\n').forEach((line) => {
+          if (!line.trim()) return;
+          const lineEl = document.createElement('div');
+          lineEl.textContent = line.trim();
+          body.appendChild(lineEl);
+        });
+      } else {
+        body.textContent = bodyText;
+      }
+      row.appendChild(body);
+      li.appendChild(row);
+    };
+    addRow('發生什麼', what);
+    addRow('為什麼值得注意', why);
+    if (evidenceLines.length) {
+      addRow('Evidence', evidenceLines.join('\n'), 'brief-today-evidence');
+    }
+    addRow('下一步', action || next, 'brief-today-next');
+    if (!headline.textContent.trim()) return;
+    listEl.appendChild(li);
+  },
+
+  /** P2-103: split Executive string into Top-N scan cards (What / Why / Evidence). */
+  parseExecutiveScanCards(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    const chunks = text
+      .split(/\n\s*\n+/)
+      .map((part) => part.replace(/^\d+\.\s*/, '').trim())
+      .filter(Boolean);
+    const source = chunks.length ? chunks : [text];
+    return source.slice(0, 3).map((block) => {
+      let rest = block;
+      let what = rest;
+      let why = '';
+      let evidence = '';
+      const whyIdx = rest.indexOf('財經意義：');
+      if (whyIdx >= 0) {
+        what = rest.slice(0, whyIdx).trim();
+        rest = rest.slice(whyIdx + '財經意義：'.length);
+        const evIdx = rest.search(/Evidence：|尚未確認：|待確認：/);
+        if (evIdx >= 0) {
+          why = rest.slice(0, evIdx).trim();
+          const tail = rest.slice(evIdx);
+          const evMatch = tail.match(/^Evidence：([\s\S]*?)(?=尚未確認：|待確認：|$)/);
+          const unkMatch = tail.match(/(?:尚未確認：|待確認：)([\s\S]*)$/);
+          const bits = [];
+          if (evMatch && evMatch[1].trim()) bits.push(evMatch[1].trim().replace(/[。．]\s*$/, ''));
+          if (unkMatch && unkMatch[1].trim()) {
+            const pending = this.briefSimplifyPendingCopy(unkMatch[1]);
+            if (pending) bits.push(pending);
+          }
+          evidence = bits.join('；');
+        } else {
+          why = rest.trim();
+        }
+      }
+      return {
+        what: what.replace(/[。．]\s*$/, '').trim(),
+        why: why.replace(/[。．]\s*$/, '').trim(),
+        evidence: evidence.replace(/[。．]\s*$/, '').trim(),
+      };
+    }).filter((card) => card.what);
+  },
+
+  appendBriefScanCard(parent, card, options) {
+    const opts = options || {};
+    const el = document.createElement(opts.tagName || 'li');
+    el.className = (opts.className || 'brief-scan-card') + (opts.extraClass ? ' ' + opts.extraClass : '');
+    if (opts.rankLabel) {
+      const rank = document.createElement('div');
+      rank.className = 'brief-scan-rank';
+      rank.textContent = opts.rankLabel;
+      el.appendChild(rank);
+    }
+    const what = String(card.what || '').trim();
+    if (what) {
+      const whatEl = document.createElement('div');
+      whatEl.className = 'brief-scan-what';
+      if (opts.whatLabel) {
+        const lab = document.createElement('span');
+        lab.className = 'brief-scan-label';
+        lab.textContent = opts.whatLabel;
+        whatEl.appendChild(lab);
+      }
+      const whatText = document.createElement('span');
+      whatText.textContent = what;
+      whatEl.appendChild(whatText);
+      el.appendChild(whatEl);
+    }
+    const why = String(card.why || '').trim();
+    if (why) {
+      const whyEl = document.createElement('div');
+      whyEl.className = 'brief-scan-why';
+      if (opts.whyLabel) {
+        const lab = document.createElement('span');
+        lab.className = 'brief-scan-label';
+        lab.textContent = opts.whyLabel;
+        whyEl.appendChild(lab);
+      }
+      const whyText = document.createElement('span');
+      whyText.textContent = why;
+      whyEl.appendChild(whyText);
+      el.appendChild(whyEl);
+    }
+    const evidence = String(card.evidence || '').trim();
+    if (evidence) {
+      const evEl = document.createElement('div');
+      evEl.className = 'brief-scan-evidence';
+      if (opts.evidenceLabel) {
+        const lab = document.createElement('span');
+        lab.className = 'brief-scan-label';
+        lab.textContent = opts.evidenceLabel;
+        evEl.appendChild(lab);
+      }
+      const evText = document.createElement('span');
+      evText.textContent = evidence;
+      evEl.appendChild(evText);
+      el.appendChild(evEl);
+    }
+    parent.appendChild(el);
+    return el;
   },
 
   async renderMorningBrief(onItemClick) {
@@ -386,43 +1174,71 @@ const DataEngine = {
       const listEl = document.getElementById(listId);
       if (!listEl) return;
       listEl.innerHTML = '';
-      (items || []).forEach(item => {
-        const kind = String(item?.kind || '').trim();
-        const title = (item?.title || '').trim();
-        if (!title) return;
-        const li = document.createElement('li');
-        li.className = 'morning-brief-static';
-        const titleEl = document.createElement('div');
-        titleEl.className = 'morning-brief-title';
-        if (kind === 'event') {
-          titleEl.style.whiteSpace = 'pre-wrap';
-          titleEl.textContent = title;
-          li.appendChild(titleEl);
-          const source = String(item.source || '').trim();
-          const url = String(item.url || '').trim();
-          const newsTitle = String(item.newsTitle || '').trim();
-          if (source) {
-            const srcEl = document.createElement('div');
-            srcEl.className = 'morning-brief-summary';
-            srcEl.textContent = '來源：' + source;
-            li.appendChild(srcEl);
-          }
-          if (url) {
-            const link = document.createElement('a');
-            link.className = 'morning-brief-summary';
-            link.href = url;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = newsTitle || url;
-            li.appendChild(link);
-          }
-        } else if (kind === 'snapshot') {
-          return;
-        } else {
-          titleEl.textContent = this.briefCleanText(title);
-          li.appendChild(titleEl);
+      const opts = options || {};
+      const rows = (items || []).filter((item) => {
+        if (!item) return false;
+        if (String(item.kind || '').trim() === 'snapshot') return false;
+        return !!(
+          String(item.whatHappened || '').trim()
+          || String(item.newsTitle || '').trim()
+          || String(item.title || '').trim()
+        );
+      });
+      if (!rows.length) {
+        if (opts.emptyText) {
+          const empty = document.createElement('li');
+          empty.className = 'morning-brief-static brief-scan-empty';
+          empty.textContent = opts.emptyText;
+          listEl.appendChild(empty);
         }
-        listEl.appendChild(li);
+        return;
+      }
+      rows.forEach((item) => {
+        const what = String(item.whatHappened || item.newsTitle || '').trim()
+          || this.briefCleanText(item.title || '');
+        const why = String(item.whyItMatters || '').trim();
+        let evidence = String(item.evidenceNote || '').trim();
+        const unknown = String(item.unknownNote || '').trim();
+        if (unknown) {
+          const pending = this.briefSimplifyPendingCopy(unknown);
+          if (pending) {
+            evidence = evidence ? (evidence + '；' + pending) : pending;
+          }
+        } else if (/尚未確認|待確認|UNKNOWN/i.test(evidence)) {
+          const parts = evidence.split(/；|;/);
+          const kept = [];
+          const pendingBits = [];
+          parts.forEach((part) => {
+            const p = part.trim();
+            if (!p) return;
+            if (/尚未確認|待確認|UNKNOWN/i.test(p)) pendingBits.push(p);
+            else kept.push(p);
+          });
+          const pending = this.briefSimplifyPendingCopy(pendingBits.join('；'));
+          evidence = [...kept, pending].filter(Boolean).join('；');
+        }
+        const li = this.appendBriefScanCard(listEl, { what, why, evidence }, {
+          className: 'morning-brief-static brief-scan-card',
+          evidenceLabel: 'Evidence',
+        });
+        const source = String(item.source || '').trim();
+        const url = String(item.url || '').trim();
+        const newsTitle = String(item.newsTitle || '').trim();
+        if (source) {
+          const srcEl = document.createElement('div');
+          srcEl.className = 'brief-scan-source';
+          srcEl.textContent = '來源：' + source;
+          li.appendChild(srcEl);
+        }
+        if (url) {
+          const link = document.createElement('a');
+          link.className = 'brief-scan-source';
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = newsTitle || url;
+          li.appendChild(link);
+        }
       });
     };
 
@@ -430,24 +1246,60 @@ const DataEngine = {
       const listEl = document.getElementById(listId);
       if (!listEl) return;
       listEl.innerHTML = '';
-      (items || []).forEach(item => {
-        const title = (item?.title || '').trim();
-        if (!title) return;
+      const dated = (items || [])
+        .map((item) => {
+          const title = String(item?.title || '').trim();
+          const whenRaw = String(item?.when || '').trim();
+          const when = (!whenRaw || whenRaw === 'UNKNOWN' || whenRaw === '--') ? '' : whenRaw;
+          return { item, title, when };
+        })
+        .filter((row) => row.title && row.when)
+        .sort((a, b) => String(a.when).localeCompare(String(b.when)));
+      dated.forEach(({ item, title, when }) => {
+        const source = String(item.source || '').trim() || '—';
         const li = document.createElement('li');
-        li.className = 'morning-brief-static';
-        const titleEl = document.createElement('div');
-        titleEl.className = 'morning-brief-title';
-        titleEl.textContent = this.briefCleanText(title);
-        li.appendChild(titleEl);
-        const whenRaw = (item?.when || '').trim();
-        const when = (!whenRaw || whenRaw === 'UNKNOWN' || whenRaw === '--') ? '' : whenRaw;
-        const why = (item?.whyItMatters || '').trim();
-        const meta = document.createElement('div');
-        meta.className = 'morning-brief-summary';
-        meta.style.whiteSpace = 'pre-wrap';
-        meta.textContent = [when, why].filter(Boolean).join('\n');
-        if (meta.textContent) li.appendChild(meta);
+        li.className = 'morning-brief-static brief-key-event';
+        const line = document.createElement('div');
+        line.className = 'brief-key-event-line';
+        line.textContent = `${when}｜${this.briefCleanText(title)}｜${source}`;
+        li.appendChild(line);
+        const badges = document.createElement('div');
+        badges.className = 'brief-key-event-badges';
+        const provenance = String(item.provenance || '').trim().toLowerCase();
+        const confidence = String(item.confidence || '').trim().toLowerCase();
+        if (provenance === 'official') {
+          const b = document.createElement('span');
+          b.className = 'brief-badge brief-badge-official';
+          b.textContent = 'official';
+          badges.appendChild(b);
+        }
+        if (confidence === 'verified') {
+          const b = document.createElement('span');
+          b.className = 'brief-badge brief-badge-verified';
+          b.textContent = 'verified';
+          badges.appendChild(b);
+        }
+        if (badges.childNodes.length) li.appendChild(badges);
         listEl.appendChild(li);
+      });
+    };
+
+    const renderExecutive = (raw) => {
+      const host = document.getElementById('morningExecutiveSummary');
+      if (!host) return;
+      host.innerHTML = '';
+      host.className = 'brief-exec-cards';
+      const cards = this.parseExecutiveScanCards(raw);
+      if (!cards.length) {
+        host.textContent = '';
+        return;
+      }
+      cards.forEach((card, index) => {
+        this.appendBriefScanCard(host, card, {
+          tagName: 'div',
+          className: 'brief-scan-card brief-exec-card',
+          rankLabel: `Top ${index + 1}`,
+        });
       });
     };
 
@@ -455,35 +1307,15 @@ const DataEngine = {
       const listEl = document.getElementById(listId);
       if (!listEl) return;
       listEl.innerHTML = '';
-      (items || []).forEach(item => {
-        if (item == null) return;
-        const li = document.createElement('li');
-        li.className = 'morning-brief-static';
-        const titleEl = document.createElement('div');
-        titleEl.className = 'morning-brief-title';
-        titleEl.style.whiteSpace = 'pre-wrap';
-        if (typeof item === 'string') {
-          titleEl.textContent = item.trim();
-        } else {
-          const prose = String(item.readerProse || item.text || '').trim();
-          const titled = String(item.title || '').trim();
-          const looksLabeled = /發生什麼：|為什麼重要：|What happened|Why it matters/.test(titled);
-          if (prose && !looksLabeled && (titled === prose || !titled.includes('\n'))) {
-            titleEl.textContent = titled || prose;
-          } else if (prose && item.readerProse) {
-            titleEl.textContent = item.readerProse;
-          } else {
-            const label = titled.split('\n')[0].trim();
-            const what = String(item.whatHappened || '').trim();
-            const why = String(item.whyItMatters || '').trim();
-            const next = String(item.nextResearchImplication || '').trim();
-            titleEl.textContent = prose || [label, what, why, next].filter(Boolean).join('\n');
-          }
-        }
-        if (!titleEl.textContent.trim()) return;
-        li.appendChild(titleEl);
-        listEl.appendChild(li);
-      });
+      const deduped = this.dedupeTodayItems(items);
+      if (!deduped.length) {
+        const empty = document.createElement('li');
+        empty.className = 'morning-brief-static brief-today-empty';
+        empty.textContent = '今天沒有足夠的投資意義變化，值得特別提高注意力。';
+        listEl.appendChild(empty);
+        return;
+      }
+      deduped.forEach((item) => this.appendTodayAttentionCard(listEl, item));
     };
 
     const renderMarketTemperature = () => {
@@ -497,6 +1329,14 @@ const DataEngine = {
       ];
       names.forEach(name => {
         const row = table[name] || {};
+        const valueText = (row.value == null || String(row.value).trim() === '')
+          ? 'UNKNOWN'
+          : String(row.value).trim();
+        const changeAbs = this.briefChangeText(row.changeDoD);
+        const changePct = this.briefChangeText(row.changeDoDPercent);
+        const rawAsOf = String(row.asOf || '').trim();
+        const dateMatch = rawAsOf.match(/\d{4}-\d{2}-\d{2}/);
+        const asOfText = dateMatch ? dateMatch[0] : (rawAsOf || 'UNKNOWN');
         const item = document.createElement('div');
         item.className = 'morning-market-item';
         const nameEl = document.createElement('div');
@@ -504,13 +1344,37 @@ const DataEngine = {
         nameEl.textContent = name;
         const valueEl = document.createElement('div');
         valueEl.className = 'morning-market-value';
-        valueEl.textContent = this.briefQuoteStamp(row.value, row.asOf);
+        valueEl.textContent = valueText;
+        const metrics = document.createElement('div');
+        metrics.className = 'morning-market-metrics';
+        const changeEl = document.createElement('span');
+        changeEl.className = 'morning-market-change';
+        changeEl.textContent = changeAbs;
+        const pctEl = document.createElement('span');
+        pctEl.className = 'morning-market-pct';
+        pctEl.textContent = changePct;
+        const dir = (changeAbs !== 'UNKNOWN' ? changeAbs : changePct);
+        if (String(dir).startsWith('+')) {
+          changeEl.dataset.dir = 'up';
+          pctEl.dataset.dir = 'up';
+        } else if (String(dir).startsWith('-')) {
+          changeEl.dataset.dir = 'down';
+          pctEl.dataset.dir = 'down';
+        } else {
+          changeEl.dataset.dir = 'flat';
+          pctEl.dataset.dir = 'flat';
+        }
+        metrics.appendChild(changeEl);
+        metrics.appendChild(pctEl);
+        const asOfEl = document.createElement('div');
+        asOfEl.className = 'morning-market-asof';
+        asOfEl.textContent = asOfText;
         item.appendChild(nameEl);
         item.appendChild(valueEl);
+        item.appendChild(metrics);
+        item.appendChild(asOfEl);
         el.appendChild(item);
-        if (row.value && String(row.value).trim()
-            && String(row.value) !== 'unavailable'
-            && String(row.value) !== 'UNKNOWN') {
+        if (valueText !== 'unavailable' && valueText !== 'UNKNOWN') {
           this.briefMarkShown(shown, name);
         }
       });
@@ -539,16 +1403,58 @@ const DataEngine = {
     const tempNoteEl = document.getElementById('morningMarketTemperatureNote');
     if (tempNoteEl) tempNoteEl.textContent = data.marketTemperatureNote || '';
     setText('morningBriefDate', data.date || '--');
-    setText('morningExecutiveSummary', data.executiveSummary || data.summary);
-    renderTextList('morningMacroLens', data.macroDecisionLens, { keepResidual: true, mode: 'judgment' });
-    renderThreeThings('morningTodaysThreeThings', data.today3Things);
+    this.renderMorningBriefFreshness(this.resolveBriefFreshnessDisplay({
+      brief: data,
+      available: this.morningBriefAvailable,
+      updateStatus: this.morningBriefUpdateStatus,
+      taskDefinition: this.morningBriefTaskDefinition,
+      now: this.currentTime()
+    }));
+    this.renderRevA2(data, onItemClick);
+    const isRevA8Ai = !!(
+      (data.aiMeta && data.aiMeta.enabled)
+      || (data.revA2 && data.revA2.version === 'Rev A8')
+    );
+    const toggleLegacyEl = (id, show) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = show ? '' : 'none';
+    };
+    if (isRevA8Ai) {
+      // Rev A8 AI mode renders all 6 structured sections cleanly via renderRevA2;
+      // hide redundant legacy duplicate lists and legacy UNKNOWN temperature tiles.
+      toggleLegacyEl('morningExecutiveSummary', false);
+      toggleLegacyEl('morningMarketTemperature', false);
+      toggleLegacyEl('morningMacroLens', false);
+      toggleLegacyEl('morningGlobalNews', false);
+      toggleLegacyEl('morningTaiwanNews', false);
+      toggleLegacyEl('morningUpcomingEvents', false);
+      renderThreeThings('morningTodaysThreeThings', data.today3Things);
+      renderHighlights('morningAiHighlights', data.aiIndustryHighlights);
+    } else {
+      toggleLegacyEl('morningExecutiveSummary', true);
+      toggleLegacyEl('morningMarketTemperature', true);
+      toggleLegacyEl('morningMacroLens', true);
+      toggleLegacyEl('morningGlobalNews', true);
+      toggleLegacyEl('morningTaiwanNews', true);
+      toggleLegacyEl('morningUpcomingEvents', true);
+      renderExecutive(data.executiveSummary || data.summary);
+      renderTextList('morningMacroLens', data.macroDecisionLens, { keepResidual: true, mode: 'judgment' });
+      renderThreeThings('morningTodaysThreeThings', data.today3Things);
 
-    setText('morningGlobalMarket', data.globalMarketAndNews && data.globalMarketAndNews.summary);
-    setText('morningTaiwanMarket', data.taiwanMarketAndNews && data.taiwanMarketAndNews.summary);
-    renderNews('morningGlobalNews', data.globalMarketAndNews && data.globalMarketAndNews.items);
-    renderNews('morningTaiwanNews', data.taiwanMarketAndNews && data.taiwanMarketAndNews.items);
-    renderEvents('morningUpcomingEvents', data.upcomingEvents);
-    renderHighlights('morningAiHighlights', data.aiIndustryHighlights);
+      // P2-105A: Global/Taiwan section blurbs hidden — cards start immediately under the title.
+      const globalSummaryEl = document.getElementById('morningGlobalMarket');
+      if (globalSummaryEl) globalSummaryEl.textContent = '';
+      const taiwanSummaryEl = document.getElementById('morningTaiwanMarket');
+      if (taiwanSummaryEl) taiwanSummaryEl.textContent = '';
+      renderNews('morningGlobalNews', data.globalMarketAndNews && data.globalMarketAndNews.items);
+      renderNews(
+        'morningTaiwanNews',
+        data.taiwanMarketAndNews && data.taiwanMarketAndNews.items,
+        { emptyText: '今天沒有可靠的重要台灣財經新聞' },
+      );
+      renderEvents('morningUpcomingEvents', data.upcomingEvents);
+      renderHighlights('morningAiHighlights', data.aiIndustryHighlights);
+    }
 
     const renderResearchIds = async (listId, ids) => {
       const listEl = document.getElementById(listId);

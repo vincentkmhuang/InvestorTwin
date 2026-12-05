@@ -15,6 +15,7 @@ import os
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -495,11 +496,19 @@ def change_vs(series, as_of, mode):
     return prior["value"], round(current["value"] - prior["value"], 6), "ok"
 
 
-def http_get(url, timeout=20, insecure=False):
+def http_get(url, timeout=20, insecure=False, retries=2, backoff_sec=1.5):
     request = urllib.request.Request(url, headers={"User-Agent": "InvestorTwin-Evidence/014"})
     context = ssl._create_unverified_context() if insecure else None
-    with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-        return response.read().decode("utf-8", errors="replace")
+    last_exc = None
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
+                return response.read().decode("utf-8", errors="replace")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(backoff_sec * (attempt + 1))
+    raise last_exc
 
 
 def live_fred(series_id):
