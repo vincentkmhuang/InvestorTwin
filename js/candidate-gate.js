@@ -315,17 +315,30 @@ const CandidateGate = {
     const eventRef = candidate.eventRef || '';
     // Three next-step paths when we have a real attention candidate (do not invent extra cards).
     return `<article class="candidate-attention-card candidate-attention-compact meaning-change-card" data-attention-event-ref="${this.escapeHtml(eventRef)}" data-meaning-gate-passed="1">
+      <div class="today-card-head">
+        <div class="today-card-badges">
+          <span class="it-badge it-badge-info">${this.escapeHtml(status)}</span>
+          <span class="it-badge it-badge-neutral">${this.escapeHtml(relevance)}</span>
+          ${gate.meaningType ? `<span class="it-badge it-badge-warning">${this.escapeHtml(gate.meaningType)}</span>` : ''}
+        </div>
+        <span class="today-card-date it-num muted">${this.escapeHtml(this.stars(candidate.importance))} (${this.escapeHtml(candidate.importance ?? '--')})</span>
+      </div>
       <p class="candidate-attention-question meaning-change-title" data-attention-research-question="${this.escapeHtml(title)}"><span class="sr-only">Title:</span>${this.escapeHtml(title)}</p>
       <p class="meaning-change-summary">${this.escapeHtml(summary)}</p>
-      <p class="candidate-attention-meta muted"><b>Investment Relevance:</b> ${this.escapeHtml(relevance)} · ${meaningBit}${linkBit ? ' · ' + linkBit : ''} · Status: ${this.escapeHtml(status)} · Importance: ${this.escapeHtml(this.stars(candidate.importance))} (${this.escapeHtml(candidate.importance ?? '--')})</p>
-      <p class="muted"><b>Evidence / Sources:</b></p>
-      <ul class="candidate-attention-evidence muted" data-attention-evidence>${evidence || '<li>--</li>'}</ul>
-      <p class="muted"><b>FACT / ESTIMATE / INFERENCE / UNKNOWN:</b></p>
-      <ul class="meaning-change-classes muted">${this.evidenceClassBlocks(candidate)}</ul>
-      <p class="muted"><b>To be verified:</b> ${this.escapeHtml(this.unknownToVerify(candidate))}</p>
-      <p class="muted"><b>Next Step:</b> 選一條路徑（三者不要混用）</p>
+      ${linkBit ? `<p class="candidate-attention-meta muted">${linkBit}</p>` : ''}
+      <div class="meaning-change-evidence-grid">
+        <div class="meaning-change-subblock">
+          <div class="today-meta-label">Evidence / Sources</div>
+          <ul class="candidate-attention-evidence muted" data-attention-evidence>${evidence || '<li>--</li>'}</ul>
+        </div>
+        <div class="meaning-change-subblock">
+          <div class="today-meta-label">FACT / ESTIMATE / INFERENCE / UNKNOWN</div>
+          <ul class="meaning-change-classes muted">${this.evidenceClassBlocks(candidate)}</ul>
+        </div>
+      </div>
+      <p class="today-card-sub muted"><b>待驗證：</b>${this.escapeHtml(this.unknownToVerify(candidate))}</p>
       <div class="meaning-change-next-steps">
-        <button type="button" data-next-watch="1" data-event-ref="${this.escapeHtml(eventRef)}">👁️ 幫我持續注意</button>
+        <button type="button" data-next-watch="1" data-event-ref="${this.escapeHtml(eventRef)}">👁️ 持續注意</button>
         <button type="button" data-next-check="1" data-event-ref="${this.escapeHtml(eventRef)}">🔎 幫我檢查</button>
         <button type="button" data-next-research="1" data-event-ref="${this.escapeHtml(eventRef)}">🔬 進一步研究</button>
       </div>
@@ -358,16 +371,23 @@ const CandidateGate = {
           </div>`
         : `<p class="candidate-gate-status">Status: ${this.escapeHtml(status)}${candidate.cardId ? ` → ${this.escapeHtml(candidate.cardId)}` : ''}</p>`;
       return `<article class="candidate-gate-card" data-event-ref="${this.escapeHtml(candidate.eventRef)}">
-        <h3>Research Candidate</h3>
-        <p><b>Status:</b> ${this.escapeHtml(status)}</p>
-        <p><b>Event:</b> ${this.escapeHtml(this.eventLabel(candidate))}</p>
-        <p><b>Importance:</b> ${this.escapeHtml(this.stars(candidate.importance))} (${this.escapeHtml(candidate.importance)})</p>
-        <p><b>Relevance:</b> ${this.escapeHtml(candidate.relevance || '--')}</p>
-        <p><b>Impact:</b> ${this.escapeHtml(this.impactLabel(candidate.impact))}</p>
-        <p><b>Why it matters:</b> ${this.escapeHtml(candidate.relevanceBasis || candidate.reason || '--')}</p>
-        <p><b>Research Question:</b> ${this.escapeHtml(candidate.researchQuestion || '--')}</p>
-        <p><b>Evidence / Sources:</b></p>
-        <ul>${evidence || '<li>--</li>'}</ul>
+        <div class="today-card-head">
+          <div class="today-card-badges">
+            <span class="it-badge ${status === 'Pending' ? 'it-badge-warning' : 'it-badge-info'}">${this.escapeHtml(status)}</span>
+            <span class="it-badge it-badge-neutral">${this.escapeHtml(candidate.relevance || '--')}</span>
+            <span class="it-badge it-badge-neutral">${this.escapeHtml(this.impactLabel(candidate.impact))}</span>
+          </div>
+          <span class="today-card-date it-num muted">${this.escapeHtml(this.stars(candidate.importance))} (${this.escapeHtml(candidate.importance)})</span>
+        </div>
+        <h3>${this.escapeHtml(candidate.researchQuestion || this.eventLabel(candidate))}</h3>
+        <div class="today-meta-grid">
+          <div class="today-meta-item"><span class="today-meta-label">事件</span><span>${this.escapeHtml(this.eventLabel(candidate))}</span></div>
+          <div class="today-meta-item"><span class="today-meta-label">關注理由</span><span>${this.escapeHtml(candidate.relevanceBasis || candidate.reason || '--')}</span></div>
+        </div>
+        <div class="candidate-gate-evidence-block">
+          <span class="today-meta-label">Evidence / Sources</span>
+          <ul>${evidence || '<li>--</li>'}</ul>
+        </div>
         ${actions}
       </article>`;
     }).join('');

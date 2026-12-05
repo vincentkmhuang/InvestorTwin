@@ -121,9 +121,10 @@ const InvestorWatch = {
     const formHtml = `
       <div class="investor-watch-form" data-investor-watch-form="1">
         <label class="sr-only" for="investorWatchInput">我想請 Investor Twin 幫我注意</label>
-        <textarea id="investorWatchInput" rows="2" placeholder="例如：請幫我注意 CPO 商業化是不是正在加速。"></textarea>
-        <button type="button" id="investorWatchAddBtn">加入觀察</button>
-        <p class="muted investor-watch-hint">這是你的直覺／疑問，不是 FACT，也不是投資結論。Investor Twin 會保留為待驗證的觀察方向。</p>
+        <div class="investor-watch-form-row">
+          <textarea id="investorWatchInput" rows="2" placeholder="輸入你想追蹤的觀察或疑問（例如：CPO 商業化是否正在加速？）"></textarea>
+          <button type="button" id="investorWatchAddBtn" class="mr-btn-primary">加入觀察</button>
+        </div>
       </div>`;
 
     const attention = this.attentionItems();
@@ -131,16 +132,19 @@ const InvestorWatch = {
     let listHtml = '';
     if (!attention.length) {
       listHtml = quiet
-        ? `<p class="investor-watch-quiet muted">目前沒有需要提高注意力的 Watch 變化。另有 ${quiet} 項持續觀察中（無新 Evidence，保持安靜）。</p>`
-        : `<p class="investor-watch-quiet muted">目前沒有進行中的 Investor Watch。需要時，把你的直覺或疑問寫進來即可。</p>`;
+        ? `<p class="investor-watch-quiet muted">目前沒有需要提高注意力的 Watch 變化；另有 ${quiet} 項持續靜音追蹤中。</p>`
+        : `<p class="investor-watch-quiet muted">目前沒有進行中的觀察項目，有想法時隨時寫進上方輸入框即可。</p>`;
     } else {
       listHtml = attention.map(item => this.cardHtml(item)).join('');
       if (quiet) {
-        listHtml += `<p class="investor-watch-quiet muted">另有 ${quiet} 項持續觀察中（無新 Evidence，不每日打擾）。</p>`;
+        listHtml += `<p class="investor-watch-quiet muted">另有 ${quiet} 項持續靜音追蹤中（無新 Evidence 不打擾）。</p>`;
       }
     }
 
     container.innerHTML = formHtml + `<div class="investor-watch-list">${listHtml}</div>`;
+    if (typeof window !== 'undefined' && typeof window.updateTodayWorkbenchSummary === 'function') {
+      window.updateTodayWorkbenchSummary();
+    }
 
     const addBtn = container.querySelector('#investorWatchAddBtn');
     const input = container.querySelector('#investorWatchInput');
@@ -199,22 +203,38 @@ const InvestorWatch = {
 
   cardHtml(item) {
     const status = item.status || 'Pending';
+    const statusMeta = this.STATUSES.find(row => row.id === status) || { id: status, label: status };
+    const badgeTone = status === 'Pending'
+      ? 'it-badge-warning'
+      : (status === 'Escalated' ? 'it-badge-positive' : 'it-badge-info');
     const options = this.STATUSES.map(row =>
       `<option value="${this.escapeHtml(row.id)}"${row.id === status ? ' selected' : ''}>${this.escapeHtml(row.label)}</option>`
     ).join('');
+    const themeText = String(item.watchTheme || item.rawObservation || '--').trim();
+    const rawText = String(item.rawObservation || '').trim();
+    const showRawSeparately = rawText && rawText !== themeText;
+    const createdDate = String(item.createdAt || '').slice(0, 10);
     return `<article class="investor-watch-card" data-watch-id="${this.escapeHtml(item.id)}">
-      <p class="investor-watch-theme"><b>Watch 主題：</b>${this.escapeHtml(item.watchTheme || '--')}</p>
-      <p class="muted"><b>原始觀察（非 FACT）：</b>${this.escapeHtml(item.rawObservation || '--')}</p>
-      <p class="muted"><b>正在注意的方向：</b>${this.escapeHtml(this.displayDirection(item))}</p>
-      <p class="investor-watch-verify muted">${this.escapeHtml(this.displayVerification(item))}</p>
-      <p class="muted"><b>Evidence class：</b><span class="evidence-class-unknown">${this.escapeHtml(item.evidenceClass || 'UNKNOWN')}</span>（使用者觀察，尚未驗證）</p>
-      ${item.eventRef ? `<p class="muted"><b>來源 eventRef：</b><code>${this.escapeHtml(item.eventRef)}</code></p>` : ''}
+      <div class="today-card-head">
+        <div class="today-card-badges">
+          <span class="it-badge ${badgeTone}">${this.escapeHtml(statusMeta.label)}</span>
+          <span class="it-badge it-badge-neutral"><span class="evidence-class-unknown">${this.escapeHtml(item.evidenceClass || 'UNKNOWN')}</span></span>
+        </div>
+        ${createdDate ? `<span class="today-card-date it-num muted">${this.escapeHtml(createdDate)}</span>` : ''}
+      </div>
+      <p class="investor-watch-theme">${this.escapeHtml(themeText)}</p>
+      ${showRawSeparately ? `<p class="today-card-sub muted"><b>原始觀察：</b>${this.escapeHtml(rawText)}</p>` : ''}
+      <div class="today-meta-grid">
+        <div class="today-meta-item"><span class="today-meta-label">注意方向</span><span>${this.escapeHtml(this.displayDirection(item))}</span></div>
+        <div class="today-meta-item"><span class="today-meta-label">驗證狀態</span><span>${this.escapeHtml(this.displayVerification(item))}</span></div>
+      </div>
+      ${item.eventRef ? `<p class="today-card-ref muted">來源 eventRef：<code>${this.escapeHtml(item.eventRef)}</code></p>` : ''}
       <div class="investor-watch-actions">
-        <label>Status
+        <label class="today-status-label">狀態
           <select data-watch-status="1" data-watch-id="${this.escapeHtml(item.id)}">${options}</select>
         </label>
+        <button type="button" data-watch-to-queue="1">進 Research Queue →</button>
         <button type="button" data-watch-close="1" data-watch-id="${this.escapeHtml(item.id)}">結束觀察</button>
-        <button type="button" data-watch-to-queue="1">若值得正式研究 → Research Queue</button>
       </div>
     </article>`;
   }

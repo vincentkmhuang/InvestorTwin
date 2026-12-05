@@ -457,20 +457,73 @@ const DataEngine = {
         || (data && data.summary)
         || ''
       ).trim();
-      el.textContent = text || this.REVA2_MISSING;
+      el.innerHTML = '';
+      if (!text) {
+        const p = document.createElement('p');
+        p.className = 'brief-core-lead muted';
+        p.textContent = this.REVA2_MISSING;
+        el.appendChild(p);
+      } else {
+        const blocks = text.split(/\n\s*\n+/).map((s) => s.trim()).filter(Boolean);
+        const leadParts = [];
+        const focusItems = [];
+        blocks.forEach((blk) => {
+          const m = blk.match(/^(台灣焦點|全球焦點|市場焦點|關鍵焦點)[：:]\s*([\s\S]+)$/);
+          if (m) {
+            focusItems.push({ label: m[1], body: m[2].trim() });
+          } else {
+            leadParts.push(blk);
+          }
+        });
+        leadParts.forEach((part) => {
+          const p = document.createElement('p');
+          p.className = 'brief-core-lead';
+          p.textContent = part;
+          el.appendChild(p);
+        });
+        if (focusItems.length) {
+          const grid = document.createElement('div');
+          grid.className = 'brief-focus-grid';
+          focusItems.forEach((item) => {
+            const card = document.createElement('div');
+            card.className = 'brief-focus-card';
+            const tag = document.createElement('span');
+            tag.className = item.label.includes('台灣')
+              ? 'it-badge it-badge-info brief-focus-tag'
+              : 'it-badge it-badge-neutral brief-focus-tag';
+            tag.textContent = item.label;
+            const body = document.createElement('p');
+            body.className = 'brief-focus-body';
+            body.textContent = item.body;
+            card.appendChild(tag);
+            card.appendChild(body);
+            grid.appendChild(card);
+          });
+          el.appendChild(grid);
+        }
+      }
     }
     const badge = document.getElementById('morningBriefSpecBadge');
     if (badge) {
       const rev = (data && data.revA2) || {};
       const aiMeta = (data && data.aiMeta) || {};
       if (aiMeta.enabled || rev.version === 'Rev A8') {
-        badge.textContent = rev.spec || 'Rev A8｜AI 即時搜尋增強';
+        badge.textContent = 'Rev A8 · AI 搜尋增強';
         badge.style.display = 'inline-block';
       } else {
         badge.textContent = '';
         badge.style.display = 'none';
       }
     }
+  },
+
+  detectDeltaDirection(text) {
+    const s = String(text || '').trim();
+    if (!s || s === this.REVA2_MISSING || s === '[UNSOURCED]' || s === '--') return null;
+    if (/^(?:\+|▲|↑|上漲|漲)/.test(s) || /\(\+/.test(s)) return 'up';
+    if (/^(?:-|−|▼|↓|下跌|跌)/.test(s) || /\(-/.test(s)) return 'down';
+    if (/^(?:0(?:\.0+)?%?|平盤|持平)/.test(s)) return 'flat';
+    return null;
   },
 
   renderRevA2MarketTable(data) {
@@ -482,6 +535,8 @@ const DataEngine = {
     body.innerHTML = '';
     this.resolveRevA2MarketTable(data).forEach((row) => {
       const tr = document.createElement('tr');
+      const isTaiwan = String(row.id || '').toUpperCase() === 'TAIEX' || /台灣|台股/.test(String(row.name || ''));
+      const marketConvention = isTaiwan ? 'tw' : 'intl';
       const cells = [
         row.name,
         this.reva2Display(row.value),
@@ -493,8 +548,18 @@ const DataEngine = {
         const td = document.createElement(index === 0 ? 'th' : 'td');
         if (index === 0) td.scope = 'row';
         td.textContent = value;
-        if (index > 0 && (value === this.REVA2_MISSING || value === '[UNSOURCED]')) {
-          td.className = 'reva2-missing';
+        const isMissing = index > 0 && (value === this.REVA2_MISSING || value === '[UNSOURCED]');
+        if (index === 1 || index === 2) {
+          td.classList.add('it-num', 'it-num-right');
+        }
+        if (isMissing) {
+          td.classList.add('reva2-missing');
+        } else if (index === 2) {
+          const dir = this.detectDeltaDirection(value);
+          if (dir) {
+            td.dataset.market = marketConvention;
+            td.dataset.dir = dir;
+          }
         }
         tr.appendChild(td);
       });
@@ -585,12 +650,16 @@ const DataEngine = {
       const titleEl = document.createElement('div');
       titleEl.className = 'reva2-news-title';
       const rankNum = item.rank || (idx + 1);
-      titleEl.textContent = `${rankNum}. ${this.reva2Display(item.title || item.newsTitle)}`;
+      const rankBadge = document.createElement('span');
+      rankBadge.className = 'brief-rank-pill it-num';
+      rankBadge.textContent = `#${rankNum}`;
+      titleEl.appendChild(rankBadge);
+      titleEl.appendChild(document.createTextNode(' ' + this.reva2Display(item.title || item.newsTitle)));
       li.appendChild(titleEl);
       const meta = document.createElement('div');
-      meta.className = 'reva2-news-meta';
-      meta.textContent = '來源：' + this.reva2Display(item.source)
-        + '｜時間：' + this.reva2Display(item.when || item.publishedTime);
+      meta.className = 'reva2-news-meta it-num';
+      meta.textContent = this.reva2Display(item.source)
+        + ' · ' + this.reva2Display(item.when || item.publishedTime);
       if (item.researchId) {
         const pill = document.createElement('button');
         pill.type = 'button';
@@ -608,14 +677,25 @@ const DataEngine = {
       const impact = this.reva2Display(item.impact || item.whyItMatters);
       const summaryEl = document.createElement('div');
       summaryEl.className = 'reva2-news-summary';
-      summaryEl.textContent = '摘要：' + summary;
+      const sumTag = document.createElement('span');
+      sumTag.className = 'brief-inline-tag';
+      sumTag.textContent = '摘要';
+      summaryEl.appendChild(sumTag);
+      summaryEl.appendChild(document.createTextNode(summary));
       li.appendChild(summaryEl);
-      const impactEl = document.createElement('div');
-      impactEl.className = 'reva2-news-impact';
-      impactEl.textContent = '可能影響：' + (impact === this.REVA2_MISSING && summary !== this.REVA2_MISSING
+      const impactText = (impact === this.REVA2_MISSING && summary !== this.REVA2_MISSING)
         ? summary
-        : impact);
-      li.appendChild(impactEl);
+        : impact;
+      if (impactText && impactText !== summary) {
+        const impactEl = document.createElement('div');
+        impactEl.className = 'reva2-news-impact';
+        const impTag = document.createElement('span');
+        impTag.className = 'brief-inline-tag brief-inline-tag-impact';
+        impTag.textContent = '影響';
+        impactEl.appendChild(impTag);
+        impactEl.appendChild(document.createTextNode(impactText));
+        li.appendChild(impactEl);
+      }
       listEl.appendChild(li);
     });
   },
@@ -634,7 +714,11 @@ const DataEngine = {
     if (reminderEl) {
       const reminder = String(block.watchReminder || '').trim();
       if (reminder) {
-        reminderEl.textContent = '觀察提醒：' + reminder + '（' + (block.disclaimer || this.REVA2_DISCLAIMER) + '）';
+        reminderEl.innerHTML = '';
+        const strong = document.createElement('strong');
+        strong.textContent = '本週觀察重點：';
+        reminderEl.appendChild(strong);
+        reminderEl.appendChild(document.createTextNode(reminder));
         reminderEl.style.display = 'block';
       } else {
         reminderEl.textContent = '';
@@ -657,19 +741,28 @@ const DataEngine = {
         badge.className = 'reva8-risk-badge reva8-risk-' + riskLevel;
         badge.textContent = (item.riskLight || '🟡') + ' ' + (item.riskLabel || riskLevel);
         titleEl.appendChild(badge);
-        titleEl.appendChild(document.createTextNode(' '));
+      }
+      const whenVal = this.reva2Display(item.when);
+      if (whenVal && whenVal !== this.REVA2_MISSING) {
+        const dateBadge = document.createElement('span');
+        dateBadge.className = 'it-badge it-badge-neutral it-num brief-event-date';
+        dateBadge.textContent = whenVal;
+        titleEl.appendChild(dateBadge);
       }
       titleEl.appendChild(document.createTextNode(this.reva2Display(item.title)));
       li.appendChild(titleEl);
       const meta = document.createElement('div');
       meta.className = 'reva2-upcoming-meta';
-      meta.textContent = '時間：' + this.reva2Display(item.when)
-        + '｜來源：' + this.reva2Display(item.source);
+      meta.textContent = '來源：' + this.reva2Display(item.source);
       li.appendChild(meta);
       const why = this.reva2Display(item.whyItMatters);
       const whyEl = document.createElement('div');
       whyEl.className = 'reva2-upcoming-why';
-      whyEl.textContent = '為什麼要注意：' + why;
+      const whyTag = document.createElement('span');
+      whyTag.className = 'brief-inline-tag';
+      whyTag.textContent = '關注點';
+      whyEl.appendChild(whyTag);
+      whyEl.appendChild(document.createTextNode(why));
       li.appendChild(whyEl);
       listEl.appendChild(li);
     });
@@ -1401,7 +1494,11 @@ const DataEngine = {
 
     renderMarketTemperature();
     const tempNoteEl = document.getElementById('morningMarketTemperatureNote');
-    if (tempNoteEl) tempNoteEl.textContent = data.marketTemperatureNote || '';
+    if (tempNoteEl) {
+      const noteText = String(data.marketTemperatureNote || '').trim();
+      tempNoteEl.textContent = noteText;
+      tempNoteEl.style.display = noteText ? '' : 'none';
+    }
     setText('morningBriefDate', data.date || '--');
     this.renderMorningBriefFreshness(this.resolveBriefFreshnessDisplay({
       brief: data,
@@ -1512,10 +1609,14 @@ const DataEngine = {
   renderOpportunityRadar(container, onItemClick) {
     if (!container) return;
     const items = Array.isArray(this.opportunityRadar?.items) ? this.opportunityRadar.items : [];
+    if (!items.length) {
+      container.innerHTML = '<li class="rc-empty-item muted">目前沒有 Opportunity Radar 項目。</li>';
+      return;
+    }
     container.innerHTML = items.map(item =>
-      `<li data-id="${item.id}">${item.name}</li>`
+      `<li class="rc-radar-card" data-id="${this.escapeAttr ? this.escapeAttr(item.id) : item.id}"><span class="rc-radar-name">${item.name}</span><span class="rc-radar-cue">開啟研究卡 →</span></li>`
     ).join('');
-    container.querySelectorAll('li').forEach(el => {
+    container.querySelectorAll('li[data-id]').forEach(el => {
       el.onclick = () => {
         if (typeof onItemClick === 'function') onItemClick(el.dataset.id);
       };

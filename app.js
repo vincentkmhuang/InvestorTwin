@@ -72,11 +72,15 @@ async function init() {
         await DataEngine.init();
         await WorkflowEngine.init();
         renderCaseList();
+        if (typeof PortfolioUI !== 'undefined') PortfolioUI.render();
         if (caseId) {
           await openInvestmentCase(caseId);
         }
       }
     });
+  }
+  if (typeof PortfolioUI !== 'undefined') {
+    await PortfolioUI.init();
   }
   applyingHistory = true;
   try {
@@ -106,11 +110,64 @@ async function bindTodayWorkspaceFromMorningBrief() {
     await InvestmentCheck.render(checkEl);
   }
   await renderTodayQueueStrip();
+  updateTodayWorkbenchSummary();
   const openQueueBtn = document.getElementById('todayQueueOpenBtn');
   if (openQueueBtn) {
     openQueueBtn.onclick = () => showPage('queue');
   }
 }
+
+function updateTodayWorkbenchSummary() {
+  const meaningList = document.getElementById('morningCandidateAttention');
+  const meaningCount = meaningList
+    ? meaningList.querySelectorAll('.meaning-change-card, .candidate-attention-card').length
+    : 0;
+  const watchActive = (typeof InvestorWatch !== 'undefined' && typeof InvestorWatch.attentionItems === 'function')
+    ? InvestorWatch.attentionItems().length
+    : 0;
+  const watchQuiet = (typeof InvestorWatch !== 'undefined' && typeof InvestorWatch.quietWatchingCount === 'function')
+    ? InvestorWatch.quietWatchingCount()
+    : 0;
+  const checkCount = (typeof InvestmentCheck !== 'undefined' && typeof InvestmentCheck.visibleItems === 'function')
+    ? InvestmentCheck.visibleItems().length
+    : 0;
+  const queueCount = (typeof WorkflowEngine !== 'undefined' && typeof WorkflowEngine.getQueueIds === 'function')
+    ? WorkflowEngine.getQueueIds().length
+    : 0;
+
+  const setEl = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setEl('todayKpiMeaning', String(meaningCount));
+  setEl('todayKpiMeaningSub', meaningCount ? `${meaningCount} 件待檢視` : '今日無新增變化');
+  setEl('todayMeaningBadge', meaningCount ? `${meaningCount} 件待檢視` : '目前安靜 · 0 件');
+
+  setEl('todayKpiWatch', String(watchActive));
+  setEl('todayKpiWatchSub', watchQuiet ? `另 ${watchQuiet} 筆靜音追蹤` : (watchActive ? '待 Evidence 驗證' : '目前無待關注項目'));
+  setEl('todayWatchBadge', watchActive ? `${watchActive} 筆待驗證 · 非 FACT` : '非 FACT · 待驗證');
+
+  setEl('todayKpiCheck', String(checkCount));
+  setEl('todayKpiCheckSub', checkCount ? `${checkCount} 筆待檢查問題` : '目前無待檢查問題');
+  setEl('todayCheckBadge', checkCount ? `${checkCount} 筆待檢查 · 非買賣建議` : '入口階段 · 不做買賣建議');
+
+  setEl('todayKpiQueue', String(queueCount));
+  setEl('todayKpiQueueSub', queueCount ? '點選可開啟研究卡' : '佇列目前為空');
+  setEl('todayQueueBadge', `${queueCount} 項`);
+
+  const cueParts = [];
+  if (meaningCount > 0) cueParts.push(`優先檢視 ${meaningCount} 件投資意義變化`);
+  if (checkCount > 0) cueParts.push(`${checkCount} 筆投資問題待檢查`);
+  if (watchActive > 0) cueParts.push(`${watchActive} 筆觀察待驗證`);
+  if (queueCount > 0) cueParts.push(`${queueCount} 項研究排程中`);
+  setEl(
+    'todayNextActionCue',
+    cueParts.length
+      ? `今日重點：${cueParts.join(' · ')}（Impact ≠ Recommendation）`
+      : '今日盤面與待辦項目皆為安靜狀態，可返回 Morning Brief 或新增觀察方向。'
+  );
+}
+window.updateTodayWorkbenchSummary = updateTodayWorkbenchSummary;
 
 async function renderTodayMeaningChanges() {
   const listEl = document.getElementById('morningCandidateAttention');
@@ -118,6 +175,7 @@ async function renderTodayMeaningChanges() {
   if (!listEl) return;
   if (typeof CandidateGate === 'undefined') {
     if (emptyEl) emptyEl.style.display = 'block';
+    updateTodayWorkbenchSummary();
     return;
   }
   await CandidateGate.load();
@@ -128,10 +186,12 @@ async function renderTodayMeaningChanges() {
   if (!items.length) {
     listEl.innerHTML = '';
     if (emptyEl) emptyEl.style.display = 'block';
+    updateTodayWorkbenchSummary();
     return;
   }
   if (emptyEl) emptyEl.style.display = 'none';
   await CandidateGate.renderAttention(listEl);
+  updateTodayWorkbenchSummary();
 }
 
 async function renderTodayQueueStrip() {
@@ -142,9 +202,10 @@ async function renderTodayQueueStrip() {
   if (!ids.length) {
     const li = document.createElement('li');
     li.className = 'today-queue-empty muted';
-    li.textContent = '研究佇列目前是空的。當 Investor Watch 或投資意義變化值得正式研究時，再加入既有 Queue。';
+    li.textContent = '研究佇列目前是空的。當 Investor Watch 或投資意義變化值得正式研究時，再加入佇列。';
     li.style.cursor = 'default';
     listEl.appendChild(li);
+    updateTodayWorkbenchSummary();
     return;
   }
   for (const q of ids) {
@@ -152,15 +213,36 @@ async function renderTodayQueueStrip() {
       try { await WorkflowEngine.loadResearch(q); } catch (_) {}
     }
     const li = document.createElement('li');
+    li.className = 'today-queue-card';
     const candidateLabel = typeof CandidateGate !== 'undefined'
       ? CandidateGate.queueDisplayLabel(q)
       : null;
     const queueItem = WorkflowEngine.queue?.items?.find(item => item.id === q);
-    const fromCandidate = queueItem?.addedFrom === 'Research Candidate';
-    const fromWatch = queueItem?.addedFrom === 'Investor Watch';
-    li.textContent = (fromCandidate && candidateLabel)
+    const sourceRaw = String(queueItem?.addedFrom || 'Queue').trim();
+    const fromCandidate = sourceRaw === 'Research Candidate';
+    const titleText = (fromCandidate && candidateLabel)
       ? candidateLabel
-      : (fromWatch ? `[Watch] ${WorkflowEngine.cardTitle(q)}` : WorkflowEngine.cardTitle(q));
+      : WorkflowEngine.cardTitle(q);
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'today-queue-card-title';
+    titleEl.textContent = titleText;
+
+    const footEl = document.createElement('div');
+    footEl.className = 'today-queue-card-foot';
+    const badge = document.createElement('span');
+    badge.className = sourceRaw === 'Market Research Workflow'
+      ? 'it-badge it-badge-info'
+      : (sourceRaw === 'Investor Watch' ? 'it-badge it-badge-warning' : 'it-badge it-badge-neutral');
+    badge.textContent = sourceRaw;
+    const cue = document.createElement('span');
+    cue.className = 'today-queue-card-cue';
+    cue.textContent = '開啟研究卡 →';
+    footEl.appendChild(badge);
+    footEl.appendChild(cue);
+
+    li.appendChild(titleEl);
+    li.appendChild(footEl);
     li.onclick = () => {
       showPage('cards', { skipHash: true });
       openResearchCard(q, document.getElementById('card'), {
@@ -170,6 +252,7 @@ async function renderTodayQueueStrip() {
     };
     listEl.appendChild(li);
   }
+  updateTodayWorkbenchSummary();
 }
 
 async function loadVersionInfo() {
@@ -198,6 +281,9 @@ function showPage(id, options) {
   document.querySelectorAll('.page').forEach(p => p.style.display = 'none');
   const pageEl = document.getElementById(id);
   if (pageEl) pageEl.style.display = (id === 'brief') ? 'grid' : 'block';
+  if (id === 'portfolio' && typeof PortfolioUI !== 'undefined') {
+    PortfolioUI.render();
+  }
   const titleEl = document.getElementById('title');
   if (titleEl) {
     if (id === 'brief') titleEl.textContent = 'Morning Brief';
@@ -425,6 +511,9 @@ async function openResearchCard(id, container, options) {
   }
 
   navigationState.currentId = researchId;
+  document.querySelectorAll('.rc-list-card').forEach(el => {
+    el.classList.toggle('rc-list-card-active', el.dataset.cardId === researchId);
+  });
   trackResearchHistory(researchId);
 
   const bundle = await WorkflowEngine.loadResearch(researchId);
@@ -588,44 +677,55 @@ function renderRecentResearch() {
 }
 
 function renderResearchNavigation(container) {
-  const controls = document.createElement('p');
+  const navBar = document.createElement('div');
+  navBar.className = 'rc-nav-bar';
+
+  const controls = document.createElement('div');
   controls.className = 'research-nav-controls';
 
-  const backBtn = document.createElement('span');
-  backBtn.textContent = '← Back';
-  backBtn.style.cursor = 'pointer';
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'rc-nav-btn';
+  backBtn.textContent = '← 返回';
   backBtn.onclick = () => navigationBack();
   controls.appendChild(backBtn);
 
-  const forwardBtn = document.createElement('span');
-  forwardBtn.textContent = '→ Forward';
-  forwardBtn.style.cursor = 'pointer';
-  forwardBtn.style.marginLeft = '12px';
+  const forwardBtn = document.createElement('button');
+  forwardBtn.type = 'button';
+  forwardBtn.className = 'rc-nav-btn';
+  forwardBtn.textContent = '前進 →';
   forwardBtn.onclick = () => navigationForward();
   controls.appendChild(forwardBtn);
 
-  container.insertBefore(controls, container.firstChild);
+  navBar.appendChild(controls);
 
-  if (!navigationState.breadcrumb.length) return;
+  if (navigationState.breadcrumb.length) {
+    const crumb = document.createElement('div');
+    crumb.className = 'research-breadcrumb';
 
-  const crumb = document.createElement('p');
-  crumb.className = 'research-breadcrumb';
+    navigationState.breadcrumb.forEach((pathId, index) => {
+      if (index > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'rc-crumb-sep';
+        sep.textContent = '/';
+        crumb.appendChild(sep);
+      }
 
-  navigationState.breadcrumb.forEach((pathId, index) => {
-    if (index > 0) crumb.appendChild(document.createTextNode(' > '));
+      const item = document.createElement('span');
+      item.className = 'rc-crumb-item';
+      item.textContent = WorkflowEngine.cardTitle(pathId);
+      item.onclick = () => {
+        const targetId = navigationState.breadcrumb[index];
+        navigationState.breadcrumb = navigationState.breadcrumb.slice(0, index + 1);
+        openResearchCard(targetId, container, { fromNavigation: true });
+      };
+      crumb.appendChild(item);
+    });
 
-    const item = document.createElement('span');
-    item.textContent = WorkflowEngine.cardTitle(pathId);
-    item.style.cursor = 'pointer';
-    item.onclick = () => {
-      const targetId = navigationState.breadcrumb[index];
-      navigationState.breadcrumb = navigationState.breadcrumb.slice(0, index + 1);
-      openResearchCard(targetId, container, { fromNavigation: true });
-    };
-    crumb.appendChild(item);
-  });
+    navBar.appendChild(crumb);
+  }
 
-  controls.insertAdjacentElement('afterend', crumb);
+  container.insertBefore(navBar, container.firstChild);
 }
 
 function renderKnowledgeExplorer() {
@@ -690,22 +790,122 @@ async function researchCardFileExists(id) {
   }
 }
 
+function buildResearchListCard(id, opts) {
+  const bundle = WorkflowEngine.researchCache[id];
+  const card = bundle?.card || null;
+  const linkedCases = typeof DataEngine.findCasesByResearchId === 'function'
+    ? DataEngine.findCasesByResearchId(id)
+    : [];
+  const li = document.createElement('li');
+  li.className = 'rc-list-card' + (navigationState.currentId === id ? ' rc-list-card-active' : '');
+  li.dataset.cardId = id;
+
+  // Top badges row: Ticker(s), Research Status, Conclusion Status, Source
+  const badgeRow = document.createElement('div');
+  badgeRow.className = 'rc-card-badges';
+
+  const tickers = linkedCases
+    .map(c => String(c?.company?.ticker || '').trim())
+    .filter(Boolean);
+  tickers.slice(0, 3).forEach(ticker => {
+    const t = document.createElement('span');
+    t.className = 'it-badge rc-badge-ticker it-num';
+    t.textContent = ticker;
+    badgeRow.appendChild(t);
+  });
+
+  const conclStatus = String(card?.researchConclusion?.status || '').trim().toLowerCase();
+  if (conclStatus) {
+    const cBadge = document.createElement('span');
+    const tone = conclStatus === 'supported'
+      ? 'it-badge-positive'
+      : (conclStatus === 'challenged' || conclStatus === 'invalidated' ? 'it-badge-danger' : 'it-badge-warning');
+    cBadge.className = `it-badge ${tone}`;
+    cBadge.textContent = conclStatus;
+    badgeRow.appendChild(cBadge);
+  } else {
+    const rawStatus = String(card?.status || '待研究').trim();
+    const sBadge = document.createElement('span');
+    sBadge.className = 'it-badge it-badge-neutral';
+    sBadge.textContent = rawStatus === 'researching' ? '研究中' : rawStatus;
+    badgeRow.appendChild(sBadge);
+  }
+
+  if (opts?.sourceLabel) {
+    const srcBadge = document.createElement('span');
+    srcBadge.className = opts.sourceLabel === 'Market Research Workflow'
+      ? 'it-badge it-badge-info'
+      : 'it-badge it-badge-neutral';
+    srcBadge.textContent = opts.sourceLabel;
+    badgeRow.appendChild(srcBadge);
+  }
+
+  // Title
+  const titleEl = document.createElement('div');
+  titleEl.className = 'rc-list-card-title';
+  titleEl.textContent = opts?.overrideTitle || card?.title || WorkflowEngine.cardTitle(id);
+
+  // Scannable 2-line summary / thesis snippet
+  const snippetText = String(card?.summary || card?.investmentThesis || '').trim();
+  const snippetEl = document.createElement('p');
+  snippetEl.className = 'rc-list-card-snippet';
+  snippetEl.textContent = snippetText || '尚未填寫核心摘要，點選開啟研究卡。';
+
+  // Footer: Industry tags + updated date + indicator counts
+  const footEl = document.createElement('div');
+  footEl.className = 'rc-list-card-foot';
+  const tagWrap = document.createElement('div');
+  tagWrap.className = 'rc-tag-strip-compact';
+  const tags = Array.isArray(card?.tags) ? card.tags.slice(0, 3) : [];
+  tags.forEach(tag => {
+    const chip = document.createElement('span');
+    chip.className = 'rc-tag-pill';
+    chip.textContent = tag;
+    tagWrap.appendChild(chip);
+  });
+  if (!tags.length && card?.thesisId) {
+    const chip = document.createElement('span');
+    chip.className = 'rc-tag-pill';
+    chip.textContent = card.thesisId;
+    tagWrap.appendChild(chip);
+  }
+  const metaRight = document.createElement('span');
+  metaRight.className = 'rc-list-card-meta it-num';
+  const noteCount = Array.isArray(bundle?.notes) ? bundle.notes.length : 0;
+  const updated = String(card?.updated || '').slice(0, 10);
+  metaRight.textContent = [noteCount ? `${noteCount} 筆記` : '', updated].filter(Boolean).join(' · ') || '開啟 →';
+
+  footEl.appendChild(tagWrap);
+  footEl.appendChild(metaRight);
+
+  li.appendChild(badgeRow);
+  li.appendChild(titleEl);
+  li.appendChild(snippetEl);
+  li.appendChild(footEl);
+  return li;
+}
+
 async function render() {
   queueList.innerHTML = '';
   cardList.innerHTML = '';
-  for (const q of WorkflowEngine.getQueueIds()) {
+  const queueIds = WorkflowEngine.getQueueIds();
+  const queueBadge = document.getElementById('queueCountBadge');
+  if (queueBadge) queueBadge.textContent = `${queueIds.length} 項`;
+
+  for (const q of queueIds) {
     if (!WorkflowEngine.researchCache[q]) {
       try { await WorkflowEngine.loadResearch(q); } catch (_) {}
     }
-    let li = document.createElement('li');
     const candidateLabel = typeof CandidateGate !== 'undefined'
       ? CandidateGate.queueDisplayLabel(q)
       : null;
     const queueItem = WorkflowEngine.queue?.items?.find(item => item.id === q);
-    const fromCandidate = queueItem?.addedFrom === 'Research Candidate';
-    li.textContent = (fromCandidate && candidateLabel)
-      ? candidateLabel
-      : WorkflowEngine.cardTitle(q);
+    const sourceLabel = String(queueItem?.addedFrom || 'Manual').trim();
+    const fromCandidate = sourceLabel === 'Research Candidate';
+    const li = buildResearchListCard(q, {
+      sourceLabel,
+      overrideTitle: (fromCandidate && candidateLabel) ? candidateLabel : null
+    });
     li.onclick = () => {
       showPage('cards', { skipHash: true });
       openResearchCard(q, document.getElementById('card'), {
@@ -715,16 +915,32 @@ async function render() {
     };
     queueList.appendChild(li);
   }
+  if (!queueIds.length) {
+    const empty = document.createElement('li');
+    empty.className = 'rc-empty-item muted';
+    empty.textContent = '研究佇列目前為空，可在上方新增研究主題或從 Candidate Gate 加入。';
+    queueList.appendChild(empty);
+  }
+
+  let cardCount = 0;
   for (const id of explorerCardIds) {
     if (!(await researchCardFileExists(id))) continue;
-    const li2 = document.createElement('li');
-    li2.textContent = WorkflowEngine.cardTitle(id);
-    li2.onclick = () => openResearchCard(id, undefined, {
-      resetPath: true,
-      fromPage: 'cards'
-    });
+    if (!WorkflowEngine.researchCache[id]) {
+      try { await WorkflowEngine.loadResearch(id); } catch (_) {}
+    }
+    cardCount += 1;
+    const li2 = buildResearchListCard(id, {});
+    li2.onclick = () => {
+      openResearchCard(id, undefined, {
+        resetPath: true,
+        fromPage: 'cards'
+      });
+    };
     cardList.appendChild(li2);
   }
+  const cardListBadge = document.getElementById('cardListCountBadge');
+  if (cardListBadge) cardListBadge.textContent = `${cardCount} 張`;
+
   const candidatesEl = document.getElementById('queueResearchCandidates');
   if (candidatesEl && typeof CandidateGate !== 'undefined') {
     await CandidateGate.render(candidatesEl);
@@ -738,19 +954,90 @@ async function render() {
   renderCaseList();
 }
 
+let activeCaseId = null;
+
 function renderCaseList() {
   const listEl = document.getElementById('caseList');
   if (!listEl) return;
   listEl.innerHTML = '';
-  DataEngine.getCases().forEach(item => {
+  const cases = DataEngine.getCases();
+  const countBadge = document.getElementById('caseListCountBadge');
+  if (countBadge) countBadge.textContent = `${cases.length} 筆`;
+
+  if (!cases.length) {
+    const empty = document.createElement('li');
+    empty.className = 'rc-empty-item muted';
+    empty.textContent = '目前尚無 Investment Case，可從研究卡或上方 Model Builder 建立。';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  cases.forEach(item => {
     const li = document.createElement('li');
-    li.textContent = item.title || item.id;
+    li.className = 'rc-list-card ic-list-card' + (activeCaseId === item.id ? ' rc-list-card-active' : '');
+    li.dataset.caseId = item.id;
+
+    const company = item.company || {};
+    const val = item.valuation || {};
+    const prof = item.valuationProfile || {};
+
+    const badges = document.createElement('div');
+    badges.className = 'rc-card-badges';
+    if (company.ticker) {
+      const tk = document.createElement('span');
+      tk.className = 'it-badge rc-badge-ticker it-num';
+      tk.textContent = company.ticker;
+      badges.appendChild(tk);
+    }
+    if (prof.primaryMethod) {
+      const pm = document.createElement('span');
+      pm.className = 'it-badge it-badge-info';
+      pm.textContent = prof.primaryMethod;
+      badges.appendChild(pm);
+    }
+    const st = document.createElement('span');
+    st.className = 'it-badge it-badge-neutral';
+    st.textContent = item.status || 'draft';
+    badges.appendChild(st);
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'rc-list-card-title';
+    titleEl.textContent = item.title || item.id;
+
+    const fmtVal = (v) => (v == null || v === '' ? '--' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+    const metrics = document.createElement('div');
+    metrics.className = 'ic-list-metrics it-num';
+    metrics.innerHTML = `
+      <div><span class="ic-mini-label">現價</span><strong>${fmtVal(val.currentPrice)}</strong></div>
+      <div><span class="ic-mini-label">Base</span><strong>${fmtVal(val.base)}</strong></div>
+      <div><span class="ic-mini-label">Buy Under</span><strong>${fmtVal(val.buyUnder)}</strong></div>
+    `;
+
+    const foot = document.createElement('div');
+    foot.className = 'rc-list-card-foot';
+    const metaLeft = document.createElement('span');
+    metaLeft.className = 'rc-list-card-meta';
+    metaLeft.textContent = [company.exchange, company.currency].filter(Boolean).join(' · ') || item.id;
+    const cue = document.createElement('span');
+    cue.className = 'today-queue-card-cue';
+    cue.textContent = '檢視估值 →';
+    foot.appendChild(metaLeft);
+    foot.appendChild(cue);
+
+    li.appendChild(badges);
+    li.appendChild(titleEl);
+    li.appendChild(metrics);
+    li.appendChild(foot);
     li.onclick = () => openInvestmentCase(item.id);
     listEl.appendChild(li);
   });
 }
 
 async function openInvestmentCase(id, options) {
+  activeCaseId = id;
+  document.querySelectorAll('.ic-list-card').forEach(el => {
+    el.classList.toggle('rc-list-card-active', el.dataset.caseId === id);
+  });
   showPage('cases', { skipHash: true });
   if (options?.replay || applyingHistory) setViewHash('cases', id);
   else pushViewHash('cases', id);

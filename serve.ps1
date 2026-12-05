@@ -1115,6 +1115,142 @@ function Get-InvestorWatchPath($rootPath) {
   return (Join-Path $rootPath 'data\investor-watch.json')
 }
 
+function Get-PortfolioPath($rootPath) {
+  return (Join-Path $rootPath 'data\portfolio.json')
+}
+
+function Read-Portfolio($rootPath) {
+  $path = Get-PortfolioPath $rootPath
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+    return [PSCustomObject]@{ schemaVersion = '1.0'; updated = $null; items = @() }
+  }
+  $store = Read-Utf8Json $path
+  if (-not $store) {
+    return [PSCustomObject]@{ schemaVersion = '1.0'; updated = $null; items = @() }
+  }
+  if (-not (Test-HasJsonProperty $store 'items')) {
+    $store | Add-Member -NotePropertyName items -NotePropertyValue @() -Force
+  }
+  if (-not (Test-HasJsonProperty $store 'schemaVersion')) {
+    $store | Add-Member -NotePropertyName schemaVersion -NotePropertyValue '1.0' -Force
+  }
+  if (-not (Test-HasJsonProperty $store 'updated')) {
+    $store | Add-Member -NotePropertyName updated -NotePropertyValue $null -Force
+  }
+  return $store
+}
+
+function Write-Portfolio($rootPath, $store) {
+  $path = Get-PortfolioPath $rootPath
+  $dir = Split-Path -Parent $path
+  if (-not (Test-Path -LiteralPath $dir)) {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+  }
+  $payload = [PSCustomObject]@{
+    schemaVersion = if ($store.schemaVersion) { [string]$store.schemaVersion } else { '1.0' }
+    updated = (Get-Date -Format 'yyyy-MM-dd')
+    items = @(Get-AsArray $store.items)
+  }
+  Write-Utf8Text $path ($payload | ConvertTo-Json -Depth 10)
+}
+
+function ConvertTo-OptionalNumber($raw) {
+  if ($null -eq $raw) { return $null }
+  $s = ([string]$raw).Trim()
+  if (-not $s) { return $null }
+  $out = 0.0
+  if ([double]::TryParse($s, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$out)) {
+    return $out
+  }
+  return $null
+}
+
+function Invoke-PortfolioAction($rootPath, $bodyText) {
+  $req = $null
+  try { $req = $bodyText | ConvertFrom-Json } catch { $req = $null }
+  if (-not $req) {
+    return [PSCustomObject]@{ ok = $false; statusCode = 400; error = 'invalid_json'; message = 'Invalid JSON payload' }
+  }
+  $action = if (Test-HasJsonProperty $req 'action') { ([string]$req.action).Trim().ToLowerInvariant() } else { '' }
+  $store = Read-Portfolio $rootPath
+  $items = [System.Collections.Generic.List[object]]::new()
+  foreach ($row in @(Get-AsArray $store.items)) { if ($null -ne $row) { [void]$items.Add($row) } }
+
+  if ($action -eq 'delete') {
+    $id = if (Test-HasJsonProperty $req 'id') { ([string]$req.id).Trim() } else { '' }
+    if (-not $id) {
+      return [PSCustomObject]@{ ok = $false; statusCode = 400; error = 'missing_id'; message = 'id is required' }
+    }
+    $kept = @($items | Where-Object { ([string]$_.id) -ne $id })
+    $store.items = $kept
+    Write-Portfolio $rootPath $store
+    return [PSCustomObject]@{ ok = $true; items = $kept }
+  }
+
+  if ($action -eq 'upsert' -or $action -eq 'add' -or $action -eq 'update') {
+    $itemIn = if (Test-HasJsonProperty $req 'item') { $req.item } else { $req }
+    $ticker = if (Test-HasJsonProperty $itemIn 'ticker') { ([string]$itemIn.ticker).Trim().ToUpperInvariant() } else { '' }
+    $name = if (Test-HasJsonProperty $itemIn 'name') { ([string]$itemIn.name).Trim() } else { '' }
+    if (-not $ticker -and -not $name) {
+      return [PSCustomObject]@{ ok = $false; statusCode = 400; error = 'missing_identity'; message = 'ticker or name is required' }
+    }
+    $tierRaw = if (Test-HasJsonProperty $itemIn 'tier') { ([string]$itemIn.tier).Trim().ToLowerInvariant() } else { 'core' }
+    $tier = if ($tierRaw -eq 'satellite') { 'satellite' } else { 'core' }
+    $marketRaw = if (Test-HasJsonProperty $itemIn 'market') { ([string]$itemIn.market).Trim().ToLowerInvariant() } else { 'tw' }
+    $market = if ($marketRaw -eq 'intl' -or $marketRaw -eq 'us') { 'intl' } else { 'tw' }
+    $category = if (Test-HasJsonProperty $itemIn 'category') { ([string]$itemIn.category).Trim() } else { '' }
+    $caseId = if (Test-HasJsonProperty $itemIn 'caseId') { ([string]$itemIn.caseId).Trim() } else { '' }
+    $notes = if (Test-HasJsonProperty $itemIn 'notes') { ([string]$itemIn.notes).Trim() } else { '' }
+    $shares = ConvertTo-OptionalNumber (if (Test-HasJsonProperty $itemIn 'shares') { $itemIn.shares } else { $null })
+    $avgCost = ConvertTo-OptionalNumber (if (Test-HasJsonProperty $itemIn 'avgCost') { $itemIn.avgCost } else { $null })
+    $currentPrice = ConvertTo-OptionalNumber (if (Test-HasJsonProperty $itemIn 'currentPrice') { $itemIn.currentPrice } else { $null })
+    $targetWeightPct = ConvertTo-OptionalNumber (if (Test-HasJsonProperty $itemIn 'targetWeightPct') { $itemIn.targetWeightPct } else { $null })
+
+    $now = Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'
+    $id = if (Test-HasJsonProperty $itemIn 'id') { ([string]$itemIn.id).Trim() } else { '' }
+    $existingIdx = -1
+    if ($id) {
+      for ($i = 0; $i -lt $items.Count; $i++) {
+        if (([string]$items[$i].id) -eq $id) { $existingIdx = $i; break }
+      }
+    }
+    if (-not $id) {
+      $id = 'pos-' + (Get-Date -Format 'yyyyMMddHHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6))
+    }
+    $createdAt = if ($existingIdx -ge 0 -and (Test-HasJsonProperty $items[$existingIdx] 'createdAt')) {
+      [string]$items[$existingIdx].createdAt
+    } else { $now }
+
+    $row = [PSCustomObject]@{
+      id = $id
+      ticker = $ticker
+      name = $name
+      market = $market
+      tier = $tier
+      category = $category
+      shares = $shares
+      avgCost = $avgCost
+      currentPrice = $currentPrice
+      targetWeightPct = $targetWeightPct
+      caseId = if ($caseId) { $caseId } else { $null }
+      notes = $notes
+      createdAt = $createdAt
+      updatedAt = $now
+    }
+    if ($existingIdx -ge 0) {
+      $items[$existingIdx] = $row
+    } else {
+      [void]$items.Add($row)
+    }
+    $outItems = @($items.ToArray())
+    $store.items = $outItems
+    Write-Portfolio $rootPath $store
+    return [PSCustomObject]@{ ok = $true; item = $row; items = $outItems }
+  }
+
+  return [PSCustomObject]@{ ok = $false; statusCode = 400; error = 'unsupported_action'; message = 'Unsupported action' }
+}
+
 function Read-InvestorWatch($rootPath) {
   $path = Get-InvestorWatchPath $rootPath
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -2535,6 +2671,32 @@ while ($listener.IsListening) {
         }
         if ($result.candidateLinks) { $payload.candidateLinks = $result.candidateLinks }
         if ($result.questions) { $payload.questions = $result.questions }
+        Send-Json $response ([PSCustomObject]$payload)
+      }
+    }
+    elseif ($localPath -eq '/api/portfolio' -and $method -eq 'GET') {
+      $store = Read-Portfolio $root
+      Send-Json $response @{
+        schemaVersion = $store.schemaVersion
+        updated = $store.updated
+        items = @(Get-AsArray $store.items)
+        path = 'data/portfolio.json'
+      }
+    }
+    elseif ($localPath -eq '/api/portfolio' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $result = Invoke-PortfolioAction $root $body
+      if (-not $result.ok) {
+        Send-Json $response @{
+          error = $result.error
+          message = $result.message
+        } $result.statusCode
+      } else {
+        $payload = [ordered]@{
+          ok = $true
+          items = $result.items
+        }
+        if ($result.item) { $payload.item = $result.item }
         Send-Json $response ([PSCustomObject]$payload)
       }
     }

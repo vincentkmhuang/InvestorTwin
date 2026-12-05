@@ -299,53 +299,69 @@ const InvestmentCheck = {
     const visible = this.visibleItems();
     let listHtml = '';
     if (!visible.length) {
-      listHtml = '<p class="investment-check-empty muted">目前沒有進行中的 Investment Check。從「今日值得注意的投資變化」點 🔎 幫我檢查 即可建立入口（不做自動估值）。</p>';
+      listHtml = '<p class="investment-check-empty muted">目前沒有進行中的投資檢查。可從「今日值得注意的投資變化」點 🔎 幫我檢查 建立入口。</p>';
     } else {
       listHtml = visible.map(item => this.cardHtml(item)).join('');
     }
-    container.innerHTML = `
-      <p class="muted investment-check-hint">Investment Check 回答「這個變化會不會影響我的投資？」——只建立入口、可 link 既有 Research Card、正式 handoff Queue，並可回寫 Assessment（SUPPORTED／CHALLENGED／CHANGED／UNKNOWN）。不產生估值結論或買賣建議。</p>
-      <div class="investment-check-list">${listHtml}</div>`;
+    container.innerHTML = `<div class="investment-check-list">${listHtml}</div>`;
     this.bindActions(container);
+    if (typeof window !== 'undefined' && typeof window.updateTodayWorkbenchSummary === 'function') {
+      window.updateTodayWorkbenchSummary();
+    }
   },
 
   assessmentSummary(item) {
     const latest = item?.latestAssessment;
     const history = Array.isArray(item?.assessmentHistory) ? item.assessmentHistory : [];
     if (!latest && !history.length) {
-      return '<p class="muted"><b>Assessment：</b>尚無（研究回寫後可新增；非買賣建議）</p>';
+      return '<span class="muted">尚無（研究後可回寫）</span>';
     }
     const status = this.escapeHtml(latest?.status || history[history.length - 1]?.status || '--');
     const note = this.escapeHtml(latest?.note || '');
     const count = history.length || (latest ? 1 : 0);
-    return `<p class="muted"><b>Assessment：</b>${status}｜history ${count} 筆${note ? '｜' + note : ''}（非 BUY/SELL）</p>`;
+    return `<strong>${status}</strong> · ${count} 筆${note ? ' · ' + note : ''}`;
   },
 
   cardHtml(item) {
     const status = item.status || 'Pending';
+    const statusMeta = this.STATUSES.find(row => row.id === status) || { id: status, label: status };
+    const badgeTone = status === 'Pending'
+      ? 'it-badge-warning'
+      : (status === 'Queued' ? 'it-badge-positive' : 'it-badge-info');
     const options = this.STATUSES.map(row =>
       `<option value="${this.escapeHtml(row.id)}"${row.id === status ? ' selected' : ''}>${this.escapeHtml(row.label)}</option>`
     ).join('');
     const company = item.relatedCompany
       ? this.escapeHtml(item.relatedCompany)
-      : '<span class="muted">未指定（系統不猜測）</span>';
+      : '<span class="muted">未指定</span>';
     const researchRef = item.researchRef
-      ? this.escapeHtml(item.researchRef)
-      : '<span class="muted">未 link（必須選既有 Card）</span>';
+      ? `<code>${this.escapeHtml(item.researchRef)}</code>`
+      : '<span class="muted">未連結</span>';
+    const questionText = String(item.question || '--').trim();
+    const triggerText = String(item.triggerTitle || item.triggerEventRef || '').trim();
+    const showTrigger = triggerText && !questionText.includes(triggerText);
+    const createdDate = String(item.createdAt || '').slice(0, 10) || '--';
     return `<article class="investment-check-card" data-check-id="${this.escapeHtml(item.id)}">
-      <p class="investment-check-question"><b>待檢查問題：</b>${this.escapeHtml(item.question || '--')}</p>
-      <p class="muted"><b>觸發事件：</b>${this.escapeHtml(item.triggerTitle || item.triggerEventRef || '--')}</p>
-      <p class="muted"><b>相關公司／持股：</b>${company}</p>
-      <p class="muted"><b>Research Card：</b>${researchRef}</p>
-      <p class="muted"><b>Evidence class：</b><span class="evidence-class-unknown">UNKNOWN</span>（使用者問題，尚未驗證／非結論）</p>
-      ${this.assessmentSummary(item)}
-      <p class="muted"><b>建立時間：</b>${this.escapeHtml(item.createdAt || '--')}</p>
+      <div class="today-card-head">
+        <div class="today-card-badges">
+          <span class="it-badge ${badgeTone}">${this.escapeHtml(statusMeta.label)}</span>
+          <span class="it-badge it-badge-neutral"><span class="evidence-class-unknown">UNKNOWN</span></span>
+        </div>
+        <span class="today-card-date it-num muted">${this.escapeHtml(createdDate)}</span>
+      </div>
+      <p class="investment-check-question">${this.escapeHtml(questionText)}</p>
+      <div class="today-meta-grid">
+        ${showTrigger ? `<div class="today-meta-item"><span class="today-meta-label">觸發事件</span><span>${this.escapeHtml(triggerText)}</span></div>` : ''}
+        <div class="today-meta-item"><span class="today-meta-label">相關公司／持股</span><span>${company}</span></div>
+        <div class="today-meta-item"><span class="today-meta-label">Research Card</span><span>${researchRef}</span></div>
+        <div class="today-meta-item"><span class="today-meta-label">Assessment</span><span>${this.assessmentSummary(item)}</span></div>
+      </div>
       <div class="investment-check-actions">
-        <label>Status
+        <label class="today-status-label">狀態
           <select data-check-status="1" data-check-id="${this.escapeHtml(item.id)}">${options}</select>
         </label>
-        <button type="button" data-check-link="1" data-check-id="${this.escapeHtml(item.id)}">Link 既有 Research Card</button>
-        <button type="button" data-check-to-queue="1" data-check-id="${this.escapeHtml(item.id)}">正式進 Research Queue</button>
+        <button type="button" data-check-link="1" data-check-id="${this.escapeHtml(item.id)}">Link 研究卡</button>
+        <button type="button" data-check-to-queue="1" data-check-id="${this.escapeHtml(item.id)}">進 Research Queue</button>
         <button type="button" data-check-assess="1" data-check-id="${this.escapeHtml(item.id)}">寫入 Assessment</button>
         <button type="button" data-check-close="1" data-check-id="${this.escapeHtml(item.id)}">結束</button>
       </div>

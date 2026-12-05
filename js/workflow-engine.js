@@ -392,11 +392,16 @@ const WorkflowEngine = {
 
   renderIntegrityGate(gate) {
     const state = gate.ready ? 'ready' : 'blocked';
-    let html = `<p data-integrity-gate="${state}"><b>Integrity Gate</b></p>`;
-    html += `<p data-integrity-label>${this.escapeHtml(gate.label)}</p>`;
+    const badgeClass = gate.ready ? 'it-badge-positive' : 'it-badge-warning';
+    let html = `<div class="rc-kpi-tile" data-integrity-gate="${state}">`;
+    html += `<span class="rc-kpi-label">Integrity Gate</span>`;
+    html += `<span class="rc-kpi-value"><span class="it-badge ${badgeClass}" data-integrity-label>${this.escapeHtml(gate.label)}</span></span>`;
     if (!gate.ready && gate.missing.length) {
-      html += `<p>Missing: ${this.escapeHtml(gate.missing.join(', '))}</p>`;
+      html += `<span class="rc-kpi-sub">Missing: ${this.escapeHtml(gate.missing.join(', '))}</span>`;
+    } else {
+      html += `<span class="rc-kpi-sub">結論、來源與 Thesis 完整</span>`;
     }
+    html += '</div>';
     return html;
   },
 
@@ -413,12 +418,18 @@ const WorkflowEngine = {
         .map(item => `${item.id}: ${this.decisionJudgment(item.decision)}`)
         .join('、')
       : '尚未建立（需在 Case 上手動建立）';
-    let html = '<p><b>Research → Thesis → Case → Decision</b></p>';
-    html += '<p data-trace="research-conclusion">[Research Conclusion]</p><p>↓</p>';
-    html += `<p data-trace="thesis">[Thesis] ${this.escapeHtml(thesisLine)}</p><p>↓</p>`;
-    html += `<p data-trace="case">[Investment Case] ${this.escapeHtml(caseLine)}</p><p>↓</p>`;
-    html += `<p data-trace="decision">[Decision / Position Playbook] ${this.escapeHtml(decisionLine)}</p>`;
-    return html;
+    return `<div class="rc-trace-wrap">
+      <div class="today-meta-label">Research → Thesis → Case → Decision</div>
+      <div class="rc-trace-chain">
+        <div class="rc-trace-node" data-trace="research-conclusion"><span class="rc-trace-step">1. Research</span><span>Research Conclusion</span></div>
+        <span class="rc-trace-arrow" aria-hidden="true">→</span>
+        <div class="rc-trace-node" data-trace="thesis"><span class="rc-trace-step">2. Thesis</span><span>${this.escapeHtml(thesisLine)}</span></div>
+        <span class="rc-trace-arrow" aria-hidden="true">→</span>
+        <div class="rc-trace-node" data-trace="case"><span class="rc-trace-step">3. Case</span><span>${this.escapeHtml(caseLine)}</span></div>
+        <span class="rc-trace-arrow" aria-hidden="true">→</span>
+        <div class="rc-trace-node" data-trace="decision"><span class="rc-trace-step">4. Decision</span><span>${this.escapeHtml(decisionLine)}</span></div>
+      </div>
+    </div>`;
   },
 
   renderEvidenceItems(items, emptyLabel) {
@@ -600,6 +611,73 @@ const WorkflowEngine = {
     return this.states?.transitions?.[current] ?? null;
   },
 
+  statusBadgeTone(status) {
+    const s = String(status || '').trim().toLowerCase();
+    if (s === 'supported' || s === 'active' || s === 'confirmed' || s === 'verified') return 'it-badge-positive';
+    if (s === 'challenged' || s === 'invalidated' || s === 'rejected') return 'it-badge-danger';
+    if (s === 'uncertain' || s === 'under_review' || s === 'pending') return 'it-badge-warning';
+    return 'it-badge-neutral';
+  },
+
+  renderStructuredConclusion(conclusionText) {
+    const raw = String(conclusionText || '').trim();
+    if (!raw) return '<p class="muted" data-current-conclusion>--</p>';
+    // Detect structured Q1 / Q2 / Q3 / Q4 blocks to render scannable rows while preserving full text inside [data-current-conclusion]
+    const parts = raw.split(/(?=(?:^|[。；\s])Q\d+[^\n：:]{0,28}[：:])/).map(s => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const itemsHtml = parts.map(seg => {
+        const clean = seg.replace(/^[。；\s]+/, '');
+        const m = clean.match(/^(Q\d+[^：:]{0,28})[：:]\s*([\s\S]+)$/);
+        if (m) {
+          const head = m[1].trim();
+          const body = m[2].trim();
+          const tone = /supported|verified|expanding/i.test(head)
+            ? 'it-badge-positive'
+            : (/challenged|invalidated/i.test(head) ? 'it-badge-danger' : 'it-badge-warning');
+          return `<div class="rc-q-row"><span class="it-badge ${tone} rc-q-badge">${this.escapeHtml(head)}</span><span class="rc-q-body">${this.escapeHtml(body)}</span></div>`;
+        }
+        return `<div class="rc-q-row"><span class="rc-q-body">${this.escapeHtml(clean)}</span></div>`;
+      }).join('');
+      return `<div class="rc-conclusion-structured" data-current-conclusion>${itemsHtml}</div>`;
+    }
+    return `<p class="rc-conclusion-text" data-current-conclusion>${this.escapeHtml(raw)}</p>`;
+  },
+
+  renderScannableNotes(notes) {
+    const list = Array.isArray(notes) ? notes : [];
+    if (!list.length) return '<p class="muted">尚無研究筆記。</p>';
+    return `<div class="rc-notes-list">${list.map(entry => {
+      const date = this.escapeHtml(entry?.date || '--');
+      const rawText = String(entry?.text || '').trim();
+      let topic = '';
+      let body = rawText;
+      const bracketMatch = rawText.match(/^\[([^\]]{2,48})\]\s*([\s\S]*)$/);
+      const colonMatch = !bracketMatch ? rawText.match(/^([^\n：:]{2,36})[：:]\s*([\s\S]*)$/) : null;
+      if (bracketMatch) {
+        topic = bracketMatch[1].trim();
+        body = bracketMatch[2].trim() || rawText;
+      } else if (colonMatch) {
+        topic = colonMatch[1].trim();
+        body = colonMatch[2].trim() || rawText;
+      }
+      const isLong = body.length > 160;
+      const preview = isLong ? body.slice(0, 155).trim() + '…' : body;
+      const topicTone = /CHALLENGED|INVALIDATED/i.test(topic)
+        ? 'it-badge-danger'
+        : (/SUPPORTED|PASS/i.test(topic) ? 'it-badge-positive' : 'it-badge-info');
+      return `<article class="rc-note-card">
+        <div class="rc-note-head">
+          ${topic ? `<span class="it-badge ${topicTone}">${this.escapeHtml(topic)}</span>` : '<span class="it-badge it-badge-neutral">研究筆記</span>'}
+          <span class="rc-note-date it-num muted">${date}</span>
+        </div>
+        ${isLong
+          ? `<p class="rc-note-preview">${this.escapeHtml(preview)}</p>
+             <details class="rc-note-expand"><summary>展開完整筆記（${body.length} 字）</summary><p class="rc-note-full">${this.escapeHtml(body)}</p></details>`
+          : `<p class="rc-note-full">${this.escapeHtml(body)}</p>`}
+      </article>`;
+    }).join('')}</div>`;
+  },
+
   async renderResearch(bundle, container) {
     if (!bundle?.card) {
       container.innerHTML = '找不到研究卡';
@@ -626,108 +704,251 @@ const WorkflowEngine = {
     const intakeMatched = (evidenceLatest.items || []).filter(item =>
       intakeWanted.includes(String(item.instrument || '').trim())
     );
-
-    let html = `<h3>${card.title}</h3>`;
-    html += `<p><b>Summary</b></p><p>${card.summary || '--'}</p>`;
-    html += `<p><b>Research Origin</b></p><p>${card.reason || 'Unknown'}</p>`;
-    html += '<p><b>Tags</b></p>';
-    html += tags.length
-      ? `<ul>${tags.map(tag => `<li>${tag}</li>`).join('')}</ul>`
-      : '<p>--</p>';
-    html += '<p><b>Related Research</b></p>';
-    html += related.length
-      ? `<ul>${related.map(relatedId => {
-          const label = this.cardTitle(relatedId);
-          return `<li data-related-id="${relatedId}">${label}</li>`;
-        }).join('')}</ul>`
-      : '<p>--</p>';
-    html += `<p><b>Investment Thesis</b></p><p>${card.investmentThesis || '--'}</p>`;
     const researchConclusion = card.researchConclusion;
-    html += '<p><b>Current Research Conclusion</b></p>';
-    if (researchConclusion && typeof researchConclusion === 'object') {
-      html += `<p data-current-conclusion>${this.escapeHtml(researchConclusion.conclusion || '--')}</p>`;
-      html += `<p>Status: ${this.escapeHtml(researchConclusion.status || '--')}</p>`;
-      html += `<p>As of: ${this.escapeHtml(researchConclusion.asOf || '--')}</p>`;
-    } else {
-      html += '<p data-current-conclusion>--</p>';
-    }
+    const conclStatus = researchConclusion?.status || '';
+    const conclAsOf = researchConclusion?.asOf || '--';
     const historyList = Array.isArray(card.researchConclusionHistory)
       ? card.researchConclusionHistory
       : [];
-    if (historyList.length) {
-      html += '<p><b>Research History</b></p>';
-      html += this.renderResearchConclusionHistory(historyList);
-    }
     const recheckItems = this.researchRecheckItems(card.id, evidenceLatest.recheck);
-    html += this.renderEvidenceRecheck(recheckItems);
-    html += '<p><b>Save Research Conclusion</b></p>';
-    html += '<textarea data-conclusion-text rows="4" style="width:100%;box-sizing:border-box"></textarea>';
-    html += '<p><button type="button" data-conclusion-save>Save Research Conclusion</button></p>';
+    const rawCardStatus = String(card.status || 'researching').trim();
+    const displayCardStatus = rawCardStatus === 'researching' ? '研究中' : rawCardStatus;
+
+    let html = '<div class="rc-dossier">';
+
+    // 1. Unified Header: Title, Meta, Tickers, Status & Industry Tags
+    html += '<header class="rc-detail-header">';
+    html += `<div class="rc-detail-title-row"><h3>${this.escapeHtml(card.title || card.id)}</h3>`;
+    html += `<div class="rc-detail-meta it-num muted">ID: <code>${this.escapeHtml(card.id)}</code> · 來源：${this.escapeHtml(card.reason || 'Unknown')} · 更新：${this.escapeHtml(card.updated || '--')}</div></div>`;
+    html += '<div class="rc-tag-strip">';
+    linkedCases.forEach(item => {
+      const tk = String(item?.company?.ticker || '').trim();
+      const nm = String(item?.company?.name || '').trim();
+      if (tk || nm) {
+        html += `<button type="button" class="it-badge rc-badge-ticker rc-ticker-btn it-num" data-open-case-id="${this.escapeHtml(item.id)}">${this.escapeHtml([tk, nm].filter(Boolean).join(' '))} →</button>`;
+      }
+    });
+    html += `<span class="it-badge it-badge-neutral">狀態：${this.escapeHtml(displayCardStatus)}</span>`;
+    if (conclStatus) {
+      html += `<span class="it-badge ${this.statusBadgeTone(conclStatus)}">結論：${this.escapeHtml(conclStatus)}</span>`;
+    }
+    tags.forEach(tag => {
+      html += `<span class="rc-tag-pill">${this.escapeHtml(tag)}</span>`;
+    });
+    html += '</div></header>';
+
+    // 2. Key Indicators Strip (4 Scannable Metric Tiles)
+    html += '<div class="rc-kpi-strip">';
+    html += `<div class="rc-kpi-tile">
+      <span class="rc-kpi-label">研究結論狀態</span>
+      <span class="rc-kpi-value"><span class="it-badge ${this.statusBadgeTone(conclStatus)}">${this.escapeHtml(conclStatus || '尚無結論')}</span></span>
+      <span class="rc-kpi-sub it-num">As of ${this.escapeHtml(conclAsOf)}</span>
+    </div>`;
+    html += this.renderIntegrityGate(gate);
+    html += `<div class="rc-kpi-tile">
+      <span class="rc-kpi-label">連結 Thesis</span>
+      <span class="rc-kpi-value">${layerThesis
+        ? `<span class="it-badge ${this.statusBadgeTone(layerThesis.status)}">${this.escapeHtml(layerThesis.status || 'linked')}</span>`
+        : '<span class="it-badge it-badge-neutral">尚未連結</span>'}</span>
+      <span class="rc-kpi-sub">${layerThesis ? this.escapeHtml(layerThesis.thesisId) : '可在下方連結或建立'}</span>
+    </div>`;
+    html += `<div class="rc-kpi-tile">
+      <span class="rc-kpi-label">研究資產統計</span>
+      <span class="rc-kpi-value it-num">${sources.length} 來源 · ${notes.length} 筆記</span>
+      <span class="rc-kpi-sub it-num">${questions.length} 問題 · ${linkedCases.length} 投資個案</span>
+    </div>`;
+    html += '</div>';
+
+    // 3. Core Thesis Summary & Research Conclusion
+    html += '<section class="rc-core-section">';
+    html += '<div class="rc-two-col">';
+    html += `<div class="rc-subcard">
+      <div class="today-meta-label">核心摘要（Summary）</div>
+      <p class="rc-core-text">${this.escapeHtml(card.summary || card.investmentThesis || '--')}</p>
+    </div>`;
+    html += `<div class="rc-subcard">
+      <div class="today-meta-label">投資假設方向（Investment Thesis）</div>
+      <p class="rc-core-text">${this.escapeHtml(card.investmentThesis || '--')}</p>
+    </div>`;
+    html += '</div>';
+
+    html += '<div class="rc-conclusion-box">';
+    html += `<div class="rc-conclusion-head">
+      <span class="today-meta-label">Current Research Conclusion</span>
+      <span class="it-num muted rc-conclusion-meta">${researchConclusion && typeof researchConclusion === 'object'
+        ? `Status: ${this.escapeHtml(conclStatus || '--')} · As of: ${this.escapeHtml(conclAsOf)}`
+        : '尚無研究結論'}</span>
+    </div>`;
+    html += (researchConclusion && typeof researchConclusion === 'object')
+      ? this.renderStructuredConclusion(researchConclusion.conclusion)
+      : '<p class="muted" data-current-conclusion>--</p>';
+    html += '</div>';
+
     if (researchConclusion && typeof researchConclusion === 'object') {
-      html += '<p><b>Supporting Evidence</b></p>';
-      html += this.renderEvidenceItems(supportingLines);
-      html += '<p><b>Counter Evidence</b></p>';
-      html += this.renderEvidenceItems(counterLines);
-      html += '<p><b>Thesis</b></p>';
+      html += '<div class="rc-two-col">';
+      html += `<div class="rc-subcard rc-evidence-support">
+        <div class="today-meta-label">Supporting Evidence（支持證據）</div>
+        ${this.renderEvidenceItems(supportingLines, '尚無對應支持證據')}
+      </div>`;
+      html += `<div class="rc-subcard rc-evidence-counter">
+        <div class="today-meta-label">Counter Evidence（反方證據）</div>
+        ${this.renderEvidenceItems(counterLines, '尚無對應反方證據')}
+      </div>`;
+      html += '</div>';
+
+      // Thesis Link & Trace Chain
+      html += '<div class="rc-subcard rc-thesis-panel">';
+      html += '<div class="today-meta-label">Thesis Layer</div>';
       if (layerThesis) {
-        html += `<p data-thesis-id="${this.escapeHtml(layerThesis.thesisId)}">${this.escapeHtml(layerThesis.title || layerThesis.thesisId)}</p>`;
-        html += `<p>${this.escapeHtml(layerThesis.thesis || '--')}</p>`;
-        html += `<p>Status: ${this.escapeHtml(layerThesis.status || '--')}</p>`;
-        html += `<p>Source: data/theses/${this.escapeHtml(layerThesis.thesisId)}.json</p>`;
+        html += `<div class="rc-thesis-head">
+          <strong data-thesis-id="${this.escapeHtml(layerThesis.thesisId)}">${this.escapeHtml(layerThesis.title || layerThesis.thesisId)}</strong>
+          <span class="it-badge ${this.statusBadgeTone(layerThesis.status)}">Status: ${this.escapeHtml(layerThesis.status || '--')}</span>
+        </div>`;
+        html += `<p class="rc-core-text">${this.escapeHtml(layerThesis.thesis || '--')}</p>`;
+        html += `<p class="muted rc-small-meta">Source: <code>data/theses/${this.escapeHtml(layerThesis.thesisId)}.json</code></p>`;
       } else {
-        html += '<p data-thesis-id="">尚未連結 Thesis</p>';
-        html += '<p><button type="button" data-create-thesis>建立 Thesis</button> ';
-        html += '<button type="button" data-link-thesis>連結既有 Thesis</button></p>';
-        html += '<p><select data-existing-thesis style="max-width:24em">';
-        html += '<option value="">選擇既有 Thesis</option>';
+        html += '<p class="muted" data-thesis-id="">尚未連結 Thesis</p>';
+        html += '<div class="rc-inline-actions">';
+        html += '<select data-existing-thesis><option value="">選擇既有 Thesis</option>';
         html += theses.map(item =>
           `<option value="${this.escapeHtml(item.thesisId)}">${this.escapeHtml(item.title || item.thesisId)}</option>`
         ).join('');
-        html += '</select></p>';
+        html += '</select>';
+        html += '<button type="button" class="mr-btn-secondary" data-link-thesis>連結既有 Thesis</button>';
+        html += '<button type="button" class="mr-btn-primary" data-create-thesis>建立 Thesis</button>';
+        html += '</div>';
       }
       html += this.renderTraceChain(layerThesis, chainCases);
-      html += this.renderIntegrityGate(gate);
       if (linkedCases.length) {
-        html += '<p><b>加入 Investment Case 證據</b></p>';
-        html += `<p>${linkedCases.map(item => this.escapeHtml(item.title || item.id)).join('、')}</p>`;
-        html += '<p><button type="button" data-case-evidence="supporting">支持投資假設</button> ';
-        html += '<button type="button" data-case-evidence="counter">反對投資假設</button></p>';
+        html += `<div class="rc-case-evidence-bar">
+          <span class="muted">加入 Investment Case 證據（${linkedCases.map(item => this.escapeHtml(item.title || item.id)).join('、')}）：</span>
+          <button type="button" class="mr-btn-secondary" data-case-evidence="supporting">支持投資假設</button>
+          <button type="button" class="mr-btn-secondary" data-case-evidence="counter">反對投資假設</button>
+        </div>`;
       }
+      html += '</div>';
     }
-    html += this.renderLinkedResearchCandidates(card.candidateLinks);
-    html += '<p><b>Questions</b></p>';
-    html += questions.length
-      ? `<ul>${questions.map(q => `<li>${q}</li>`).join('')}</ul>`
-      : '<p>--</p>';
-    html += '<p><b>Timeline</b></p>';
-    html += timeline.length
-      ? `<ul>${timeline.map(entry => `<li>${entry.date} — ${entry.event}</li>`).join('')}</ul>`
-      : '<p>--</p>';
-    html += '<p><b>Sources</b></p>';
-    html += sources.length
-      ? `<ul>${sources.map(entry => `<li>${entry.title}</li>`).join('')}</ul>`
-      : '<p>--</p>';
-    html += this.renderResearchIntakeEvidence(intakeMatched, evidenceLatest.writesBrief);
-    html += '<p><b>Notes</b></p>';
-    html += notes.length
-      ? `<ul>${notes.map(entry => `<li>${entry.date} — ${entry.text}</li>`).join('')}</ul>`
-      : '<p>--</p>';
-    html += '<p><b>Append Note</b></p>';
-    html += '<textarea data-append-note rows="3" style="width:100%;box-sizing:border-box"></textarea>';
-    html += '<p><input data-append-question placeholder="Optional question" style="width:100%;box-sizing:border-box"></p>';
-    html += '<p><button type="button" data-append-save>Save</button></p>';
-    html += '<p><button type="button" data-queue-follow-up>Queue for follow-up</button></p>';
+    html += '</section>';
 
-    html += '<p><b>Investment Case</b></p>';
+    // Evidence Recheck alert (surface immediately if needs review)
+    if (recheckItems.length) {
+      html += `<div class="rc-recheck-banner">${this.renderEvidenceRecheck(recheckItems)}</div>`;
+    }
+
+    // 4. Scannable Research Questions & Notes (Open by default, individually compact)
+    html += `<details class="rc-drawer" open>
+      <summary class="rc-drawer-summary"><span>核心研究問題（Questions）</span><span class="it-badge it-badge-neutral it-num">${questions.length}</span></summary>
+      <div class="rc-drawer-body">
+        ${questions.length
+          ? `<ol class="rc-questions-list">${questions.map(q => `<li>${this.escapeHtml(q)}</li>`).join('')}</ol>`
+          : '<p class="muted">尚無待研究問題。</p>'}
+      </div>
+    </details>`;
+
+    html += `<details class="rc-drawer" open>
+      <summary class="rc-drawer-summary"><span>研究筆記（Notes · 可展開完整內容）</span><span class="it-badge it-badge-info it-num">${notes.length}</span></summary>
+      <div class="rc-drawer-body">
+        ${this.renderScannableNotes(notes)}
+      </div>
+    </details>`;
+
+    // 5. Secondary Drawers (Collapsed by default to keep cards concise)
+    html += `<details class="rc-drawer"${sources.length <= 4 && timeline.length <= 4 ? '' : ''}>
+      <summary class="rc-drawer-summary"><span>資料來源與時間軸（Sources & Timeline）</span><span class="it-badge it-badge-neutral it-num">${sources.length} 來源 · ${timeline.length} 事件</span></summary>
+      <div class="rc-drawer-body rc-two-col">
+        <div class="rc-subcard">
+          <div class="today-meta-label">Sources</div>
+          ${sources.length
+            ? `<ul class="rc-compact-list">${sources.map(entry => {
+                const title = this.escapeHtml(entry?.title || '--');
+                const url = String(entry?.url || '').trim();
+                return url
+                  ? `<li><a href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a></li>`
+                  : `<li>${title}</li>`;
+              }).join('')}</ul>`
+            : '<p class="muted">--</p>'}
+        </div>
+        <div class="rc-subcard">
+          <div class="today-meta-label">Timeline</div>
+          ${timeline.length
+            ? `<ul class="rc-compact-list it-num">${timeline.map(entry =>
+                `<li><strong>${this.escapeHtml(entry?.date || '--')}</strong> — ${this.escapeHtml(entry?.event || '--')}</li>`
+              ).join('')}</ul>`
+            : '<p class="muted">--</p>'}
+        </div>
+      </div>
+    </details>`;
+
+    if (related.length || (Array.isArray(card.candidateLinks) && card.candidateLinks.length)) {
+      html += `<details class="rc-drawer">
+        <summary class="rc-drawer-summary"><span>相關研究與連結候選（Related & Candidates）</span><span class="it-badge it-badge-neutral it-num">${related.length} 相關</span></summary>
+        <div class="rc-drawer-body">
+          <div class="today-meta-label">Related Research</div>
+          ${related.length
+            ? `<ul class="rc-related-pills">${related.map(relatedId => {
+                const label = this.cardTitle(relatedId);
+                return `<li class="rc-related-pill" data-related-id="${this.escapeHtml(relatedId)}">${this.escapeHtml(label)} →</li>`;
+              }).join('')}</ul>`
+            : '<p class="muted">--</p>'}
+          ${this.renderLinkedResearchCandidates(card.candidateLinks)}
+        </div>
+      </details>`;
+    }
+
+    if (historyList.length) {
+      html += `<details class="rc-drawer">
+        <summary class="rc-drawer-summary"><span>研究結論歷史（Research History）</span><span class="it-badge it-badge-neutral it-num">${historyList.length}</span></summary>
+        <div class="rc-drawer-body">${this.renderResearchConclusionHistory(historyList)}</div>
+      </details>`;
+    }
+
+    html += `<details class="rc-drawer">
+      <summary class="rc-drawer-summary"><span>Evidence Intake（市場證據匯入）</span><span class="it-badge it-badge-neutral it-num">${intakeMatched.length}</span></summary>
+      <div class="rc-drawer-body">${this.renderResearchIntakeEvidence(intakeMatched, evidenceLatest.writesBrief)}</div>
+    </details>`;
+
+    // 6. Action & Editing Footer (Always accessible, clean drawers so forms don't clutter reading)
+    html += '<section class="rc-actions-panel">';
+    html += '<div class="rc-actions-head">';
+    html += '<div class="rc-linked-cases-bar"><span class="today-meta-label">Linked Investment Cases</span>';
     html += linkedCases.length
-      ? `<ul>${linkedCases.map(item =>
-          `<li data-open-case-id="${this.escapeHtml(item.id)}">${this.escapeHtml(item.title || item.id)}</li>`
+      ? `<ul class="rc-related-pills">${linkedCases.map(item =>
+          `<li class="rc-related-pill" data-open-case-id="${this.escapeHtml(item.id)}">${this.escapeHtml(item.title || item.id)} →</li>`
         ).join('')}</ul>`
-      : '<p>--</p>';
-    html += '<p><input data-case-company placeholder="Company" style="width:40%;box-sizing:border-box;margin-right:8px">';
-    html += '<input data-case-ticker placeholder="Ticker" style="width:25%;box-sizing:border-box;margin-right:8px">';
-    html += '<button type="button" data-case-create>建立 Investment Case</button></p>';
+      : '<span class="muted">尚無連結投資個案</span>';
+    html += '</div>';
+    html += '<button type="button" class="mr-btn-secondary" data-queue-follow-up>Queue for follow-up</button>';
+    html += '</div>';
 
+    html += '<div class="rc-forms-grid">';
+    html += `<details class="rc-drawer rc-form-drawer">
+      <summary class="rc-drawer-summary"><span>＋ 新增研究筆記（Append Note）</span></summary>
+      <div class="rc-drawer-body rc-form-stack">
+        <textarea data-append-note rows="3" placeholder="輸入新增的研究筆記內容…"></textarea>
+        <input data-append-question placeholder="可選：同時追加一個待研究問題">
+        <div><button type="button" class="mr-btn-primary" data-append-save>儲存筆記</button></div>
+      </div>
+    </details>`;
+
+    html += `<details class="rc-drawer rc-form-drawer">
+      <summary class="rc-drawer-summary"><span>✎ 更新研究結論（Save Research Conclusion）</span></summary>
+      <div class="rc-drawer-body rc-form-stack">
+        <textarea data-conclusion-text rows="4" placeholder="輸入更新後的研究結論（不會自動修改 Thesis.status 或 Decision）…"></textarea>
+        <div><button type="button" class="mr-btn-primary" data-conclusion-save>Save Research Conclusion</button></div>
+      </div>
+    </details>`;
+
+    html += `<details class="rc-drawer rc-form-drawer">
+      <summary class="rc-drawer-summary"><span>📋 從本研究卡建立 Investment Case</span></summary>
+      <div class="rc-drawer-body rc-inline-actions">
+        <input data-case-company placeholder="公司名稱（例如：雙鴻）">
+        <input data-case-ticker placeholder="標的代號（例如：3324）">
+        <button type="button" class="mr-btn-primary" data-case-create>建立 Investment Case</button>
+      </div>
+    </details>`;
+    html += '</div></section>';
+
+    html += '</div>';
     container.innerHTML = html;
 
     container.querySelectorAll('[data-related-id]').forEach(li => {
@@ -1351,17 +1572,20 @@ const WorkflowEngine = {
 
   renderMethodFairValue(method, methodInputs, role) {
     if (!this.fairValueMethods.includes(method)) return '';
-    const title = role ? `Fair Value（${role}：${method}）` : `Fair Value（${method}）`;
+    const title = role ? `${role}：${method}` : method;
     const result = this.computeOneMethodFairValue(method, methodInputs);
     const missing = this.missingFairValueInputs(method, methodInputs);
-    let html = `<p><b>${this.escapeHtml(title)}</b></p>`;
-    html += `<p>公式：${this.escapeHtml(this.fairValueFormulas[method] || '')}</p>`;
-    html += `<p>Bear：${this.escapeHtml(this.formatFairValue(result.bear))}</p>`;
-    html += `<p>Base：${this.escapeHtml(this.formatFairValue(result.base))}</p>`;
-    html += `<p>Bull：${this.escapeHtml(this.formatFairValue(result.bull))}</p>`;
+    let html = `<div class="ic-method-fv-bar">`;
+    html += `<div class="ic-method-fv-meta"><strong>${this.escapeHtml(title)}</strong><span class="muted">公式：${this.escapeHtml(this.fairValueFormulas[method] || '')}</span></div>`;
+    html += `<div class="ic-method-fv-nums it-num">`;
+    html += `<span><small class="muted">Bear</small> <strong>${this.escapeHtml(this.formatFairValue(result.bear))}</strong></span>`;
+    html += `<span><small class="muted">Base</small> <strong>${this.escapeHtml(this.formatFairValue(result.base))}</strong></span>`;
+    html += `<span><small class="muted">Bull</small> <strong>${this.escapeHtml(this.formatFairValue(result.bull))}</strong></span>`;
+    html += `</div>`;
     if (missing.length) {
-      html += `<p>尚未計算：缺少 ${this.escapeHtml(missing.join('、'))}</p>`;
+      html += `<div class="ic-method-fv-missing">尚未計算：缺少 ${this.escapeHtml(missing.join('、'))}</div>`;
     }
+    html += `</div>`;
     return html;
   },
 
@@ -1397,52 +1621,102 @@ const WorkflowEngine = {
     ].filter(item => item.method);
   },
 
+  renderOneMethodInputCard(method, ensured, role, linkedIds) {
+    const fields = this.methodInputModels[method] || [];
+    const values = ensured.methodInputs[method] || {};
+    const roleBadge = role
+      ? `<span class="it-badge ${role === 'Primary Method' ? 'it-badge-info' : 'it-badge-neutral'}">${this.escapeHtml(role)}</span>`
+      : '<span class="it-badge it-badge-neutral">備用方法</span>';
+    let html = `<article class="ic-method-card">`;
+    html += `<div class="ic-method-card-head">
+      <div class="today-card-badges"><h4>${this.escapeHtml(method)}</h4>${roleBadge}</div>
+      <span class="muted ic-formula-chip">${this.escapeHtml(this.fairValueFormulas[method] || '')}</span>
+    </div>`;
+    html += `<div class="it-table-wrap"><table class="ic-input-table"><thead><tr>
+      <th>假設參數</th>
+      <th class="it-num-right">輸入數值</th>
+      <th>來源與依據</th>
+      <th>期間 / 日期</th>
+      <th>操作</th>
+    </tr></thead><tbody>`;
+    fields.forEach(field => {
+      const checked = this.validateMethodInput(values[field.key], linkedIds);
+      const leaf = checked.input;
+      const status = field.required ? '必要' : '可選';
+      const currentValue = this.toUiInputValue(method, field.key, leaf.value);
+      const token = `${method}::${field.key}`;
+      const unit = field.unit || '';
+      const warnings = this.getMethodInputWarnings(method, field.key, leaf.value);
+      const warnHtml = warnings.length
+        ? warnings.map(w => `<div class="ic-input-warning">Warning：${this.escapeHtml(w)}（仍可保存）</div>`).join('')
+        : '';
+      html += `<tr>
+        <td>
+          <div class="ic-param-name"><strong>${this.escapeHtml(field.key)}</strong> <span class="it-badge ${field.required ? 'it-badge-info' : 'it-badge-neutral'}">${status}</span></div>
+          <div class="muted ic-param-purpose">${this.escapeHtml(field.purpose)}</div>
+          ${warnHtml}
+        </td>
+        <td class="it-num-right ic-input-cell">
+          <div class="ic-input-unit-wrap">
+            <input class="it-num" data-method-value="${this.escapeHtml(token)}" type="number" step="0.01" value="${currentValue === '' ? '' : this.escapeHtml(currentValue)}">
+            <span class="muted ic-unit-label">${this.escapeHtml(unit)}</span>
+          </div>
+        </td>
+        <td class="ic-meta-cell">
+          <div>${this.escapeHtml(this.formatSourceType(leaf.sourceType))}</div>
+          <div class="muted">${this.escapeHtml(this.formatResearchBasis(leaf))}</div>
+        </td>
+        <td class="ic-meta-cell it-num">
+          <div>${this.escapeHtml(this.formatInputValue(leaf.period))}</div>
+          <div class="muted">${this.escapeHtml(this.formatInputValue(leaf.asOf))}</div>
+        </td>
+        <td><button type="button" class="mr-btn-secondary ic-save-btn" data-method-save="${this.escapeHtml(token)}">Save</button></td>
+      </tr>`;
+    });
+    html += `</tbody></table></div>`;
+    html += this.renderMethodFairValue(method, ensured.methodInputs, role);
+    html += `</article>`;
+    return html;
+  },
+
   renderValuationInputs(profile, valuation, researchIds) {
     if (!profile?.userConfirmed) return '';
 
     const ensured = this.ensureMethodInputs(valuation);
     const selected = this.selectedValuationMethods(profile);
     const linkedIds = Array.isArray(researchIds) ? researchIds : [];
-    let html = '<p><b>估值輸入</b></p>';
-    html += '<p>本階段只計算 Forward PE、Historical PE、PB / ROE 的 Fair Value。Case 層級 Bear / Base / Bull 尚未指定。</p>';
-    html += '<p>researchId 是此數值或判斷的依據，不是原始提供者。</p>';
-    html += '<p>空白會存成 null。無效文字不會寫入。合理性 warning 仍可保存假設。</p>';
-
     const roleByMethod = {};
     selected.forEach(item => { roleByMethod[item.method] = item.role; });
 
-    Object.keys(this.methodInputModels).forEach(method => {
-      const fields = this.methodInputModels[method] || [];
-      const values = ensured.methodInputs[method] || {};
-      const role = roleByMethod[method];
-      const title = role ? `${role}：${method}` : method;
-      html += `<p><b>${this.escapeHtml(title)}</b></p>`;
-      html += '<ul>';
-      fields.forEach(field => {
-        const checked = this.validateMethodInput(values[field.key], linkedIds);
-        const leaf = checked.input;
-        const status = field.required ? '必要' : '可選';
-        const currentValue = this.toUiInputValue(method, field.key, leaf.value);
-        const token = `${method}::${field.key}`;
-        const unit = field.unit || '';
-        html += `<li>${this.escapeHtml(field.key)}（${status}，${this.escapeHtml(unit)}）：`;
-        html += `<input data-method-value="${this.escapeHtml(token)}" type="number" step="0.01" value="${currentValue === '' ? '' : this.escapeHtml(currentValue)}" style="width:6em"> `;
-        html += `${this.escapeHtml(unit)} `;
-        html += `<button type="button" data-method-save="${this.escapeHtml(token)}">Save</button>`;
-        html += ` — ${this.escapeHtml(field.purpose)}`;
-        html += `<br>sourceType：${this.escapeHtml(this.formatSourceType(leaf.sourceType))}`;
-        html += `<br>researchId：${this.escapeHtml(this.formatResearchBasis(leaf))}`;
-        html += `<br>period：${this.escapeHtml(this.formatInputValue(leaf.period))}`;
-        html += `<br>asOf：${this.escapeHtml(this.formatInputValue(leaf.asOf))}`;
-        this.getMethodInputWarnings(method, field.key, leaf.value).forEach(warning => {
-          html += `<br><span style="color:#b45309">Warning：${this.escapeHtml(warning)}。仍可保存此假設。</span>`;
-        });
-        html += '</li>';
-      });
-      html += '</ul>';
-      html += this.renderMethodFairValue(method, ensured.methodInputs, role);
-    });
+    const allMethods = Object.keys(this.methodInputModels);
+    const activeMethods = allMethods.filter(m => !!roleByMethod[m]);
+    const otherMethods = allMethods.filter(m => !roleByMethod[m]);
 
+    let html = '<section class="ic-inputs-section">';
+    html += `<div class="section-head-row">
+      <h3>估值計算明細與假設輸入</h3>
+      <span class="it-badge it-badge-neutral">空白存為 null · 合理性 Warning 仍可保存</span>
+    </div>`;
+    html += '<p class="section-role muted">researchId 為此數值或判斷之研究依據（非原始提供者）；修改後點 Save 即重算目標價。</p>';
+
+    if (activeMethods.length) {
+      html += '<div class="ic-method-stack">';
+      activeMethods.forEach(method => {
+        html += this.renderOneMethodInputCard(method, ensured, roleByMethod[method], linkedIds);
+      });
+      html += '</div>';
+    }
+
+    if (otherMethods.length) {
+      html += `<details class="rc-drawer ic-other-methods-drawer">
+        <summary class="rc-drawer-summary"><span>其他可選估值方法（未列入本案主／次方法）</span><span class="it-badge it-badge-neutral it-num">${otherMethods.length} 種</span></summary>
+        <div class="rc-drawer-body ic-method-stack">
+          ${otherMethods.map(method => this.renderOneMethodInputCard(method, ensured, null, linkedIds)).join('')}
+        </div>
+      </details>`;
+    }
+
+    html += '</section>';
     return html;
   },
 
@@ -1830,23 +2104,32 @@ const WorkflowEngine = {
   renderValuationProfile(profile) {
     const current = profile || this.emptyValuationProfile();
     const selected = current.companyType || '';
+    const typeList = this.companyTypes.includes(selected) || !selected
+      ? this.companyTypes
+      : this.companyTypes.concat([selected]);
     const options = ['<option value="">尚未判定</option>']
-      .concat(this.companyTypes.map(type => {
+      .concat(typeList.map(type => {
         const mark = type === selected ? ' selected' : '';
         return `<option value="${this.escapeHtml(type)}"${mark}>${this.escapeHtml(type)}</option>`;
       }));
 
-    let html = '<p><b>Valuation Profile</b></p>';
-    html += `<p>公司類型 <select data-case-company-type>${options.join('')}</select></p>`;
-    html += `<p>Investor Twin 建議的 Primary Method：${this.escapeHtml(this.formatProfileValue(current.primaryMethod))}</p>`;
-    html += `<p>Secondary Method：${this.escapeHtml(this.formatProfileValue(current.secondaryMethod))}</p>`;
-    html += `<p>Cross-check Method：${this.escapeHtml(this.formatProfileValue(current.crossCheckMethod))}</p>`;
-    html += `<p>userConfirmed：${current.userConfirmed ? '已確認' : '尚未確認'}</p>`;
+    let html = '<section class="ic-profile-card">';
+    html += `<div class="section-head-row">
+      <h3>Valuation Profile｜估值方法配置</h3>
+      <span class="it-badge ${current.userConfirmed ? 'it-badge-positive' : 'it-badge-warning'}">${current.userConfirmed ? '已確認' : '尚未確認'}</span>
+    </div>`;
+    html += '<div class="ic-profile-grid">';
+    html += `<div class="ic-profile-cell"><span class="today-meta-label">公司類型</span><select data-case-company-type>${options.join('')}</select></div>`;
+    html += `<div class="ic-profile-cell"><span class="today-meta-label">Primary Method</span><strong>${this.escapeHtml(this.formatProfileValue(current.primaryMethod))}</strong></div>`;
+    html += `<div class="ic-profile-cell"><span class="today-meta-label">Secondary Method</span><strong>${this.escapeHtml(this.formatProfileValue(current.secondaryMethod))}</strong></div>`;
+    html += `<div class="ic-profile-cell"><span class="today-meta-label">Cross-check Method</span><strong>${this.escapeHtml(this.formatProfileValue(current.crossCheckMethod))}</strong></div>`;
+    html += '</div>';
     if (current.companyType && !current.userConfirmed) {
-      html += '<p><button type="button" data-case-confirm-profile>確認這組方法</button></p>';
+      html += '<div class="ic-profile-actions"><button type="button" class="mr-btn-primary" data-case-confirm-profile>確認這組方法</button></div>';
     } else if (!current.companyType) {
-      html += '<p>公司類型尚未判定，不自動填入估值方法。</p>';
+      html += '<p class="muted ic-small-note">公司類型尚未判定，不自動填入估值方法。</p>';
     }
+    html += '</section>';
     return html;
   },
 
@@ -2089,16 +2372,24 @@ const WorkflowEngine = {
 
   renderDecisionSection(caseObj) {
     const hasDecision = this.isPersistedDecision(caseObj?.decision);
-    let html = '<div data-investment-decision="1">';
-    html += '<p><b>Investment Decision</b></p>';
+    let html = '<section class="rc-subcard ic-decision-card" data-investment-decision="1">';
+    html += `<div class="section-head-row">
+      <h3>Investment Decision｜投資決策紀錄</h3>
+      <span class="it-badge ${hasDecision ? 'it-badge-positive' : 'it-badge-neutral'}">${hasDecision ? '已建立' : '尚未建立'}</span>
+    </div>`;
     html += hasDecision
-      ? this.renderDecisionRecord(caseObj.decision)
-      : '<p data-decision-empty="1">尚未建立 Decision</p>';
-    html += '<p>Decision<br><input data-case-decision-text type="text" style="width:100%;max-width:36em"></p>';
-    html += '<p>Reason<br><textarea data-case-decision-reason rows="3" style="width:100%;max-width:36em"></textarea></p>';
-    html += '<p>Status<br><input data-case-decision-status type="text" value="active" style="width:100%;max-width:36em"></p>';
-    html += '<p><button type="button" data-case-decision-save>Save Decision</button></p>';
-    html += '</div>';
+      ? `<div class="ic-decision-record">${this.renderDecisionRecord(caseObj.decision)}</div>`
+      : '<p class="muted" data-decision-empty="1">尚未建立 Decision（最終投資決策由人工手動確認建立）。</p>';
+    html += `<details class="rc-drawer rc-form-drawer"${hasDecision ? '' : ''}>
+      <summary class="rc-drawer-summary"><span>✎ 建立／更新 Investment Decision</span></summary>
+      <div class="rc-drawer-body rc-form-stack">
+        <label class="mr-block-label">Decision<input data-case-decision-text type="text" placeholder="輸入你的判斷與立場…"></label>
+        <label class="mr-block-label">Reason<textarea data-case-decision-reason rows="3" placeholder="記錄決策依據與風險前提…"></textarea></label>
+        <label class="mr-block-label">Status<input data-case-decision-status type="text" value="active"></label>
+        <div><button type="button" class="mr-btn-primary" data-case-decision-save>Save Decision</button></div>
+      </div>
+    </details>`;
+    html += '</section>';
     return html;
   },
 
@@ -2313,30 +2604,33 @@ const WorkflowEngine = {
 
   renderPositionPlaybook(playbook) {
     const view = this.positionPlaybookView(playbook);
-    let html = '<p><b>Position Playbook</b></p>';
-    html += `<p>Target Position: ${this.escapeHtml(this.formatPlaybookValue(view.targetPosition))}</p>`;
-    html += `<p>Initial Position: ${this.escapeHtml(this.formatPlaybookValue(view.initialPosition))}</p>`;
-    html += `<p>Add Position: ${this.escapeHtml(this.formatPlaybookValue(view.addPosition))}</p>`;
-    html += '<p><b>Entry Triggers</b></p>';
-    html += this.renderStringList(view.entryTriggers);
-    html += '<p><b>Add Conditions</b></p>';
-    html += this.renderStringList(view.addConditions);
-    html += '<p><b>Exit Conditions</b></p>';
-    html += this.renderStringList(view.exitConditions);
-    html += '<p><b>Monitoring Items</b></p>';
-    html += this.renderMonitoringItems(view.monitoringItems);
+    let html = '<section class="rc-subcard ic-playbook-card">';
+    html += '<div class="section-head-row"><h3>Position Playbook｜部位與監控劇本</h3><span class="it-badge it-badge-neutral">部位紀律</span></div>';
+    html += '<div class="ic-playbook-kpi it-num">';
+    html += `<div><span class="today-meta-label">Target Position</span><strong>${this.escapeHtml(this.formatPlaybookValue(view.targetPosition))}</strong></div>`;
+    html += `<div><span class="today-meta-label">Initial Position</span><strong>${this.escapeHtml(this.formatPlaybookValue(view.initialPosition))}</strong></div>`;
+    html += `<div><span class="today-meta-label">Add Position</span><strong>${this.escapeHtml(this.formatPlaybookValue(view.addPosition))}</strong></div>`;
+    html += '</div>';
+    html += '<div class="rc-two-col">';
+    html += `<div class="rc-subcard"><div class="today-meta-label">Entry Triggers</div>${this.renderStringList(view.entryTriggers)}</div>`;
+    html += `<div class="rc-subcard"><div class="today-meta-label">Add / Exit Conditions</div>${this.renderStringList(view.addConditions.concat(view.exitConditions))}</div>`;
+    html += '</div>';
+    html += `<div class="rc-subcard" style="margin-top:8px"><div class="today-meta-label">Monitoring Items</div>${this.renderMonitoringItems(view.monitoringItems)}</div>`;
     html += '<p data-monitoring-trigger-status style="display:none"></p>';
-    html += '<p>Target Position<br>';
-    html += `<input data-case-playbook-target type="text" style="width:100%;max-width:36em" value="${this.escapeHtml(this.formatPlaybookInput(view.targetPosition))}"></p>`;
-    html += '<p>Initial Position<br>';
-    html += `<input data-case-playbook-initial type="text" style="width:100%;max-width:36em" value="${this.escapeHtml(this.formatPlaybookInput(view.initialPosition))}"></p>`;
-    html += '<p>Entry Triggers<br>';
-    html += `<textarea data-case-playbook-entry-triggers rows="4" style="width:100%;max-width:36em">${this.escapeHtml(this.formatPlaybookLines(view.entryTriggers))}</textarea></p>`;
-    html += '<p>Monitoring Items<br>';
-    html += `<textarea data-case-playbook-monitoring-items rows="4" style="width:100%;max-width:36em">${this.escapeHtml(this.formatMonitoringEditorLines(view.monitoringItems))}</textarea></p>`;
-    html += '<p>一行一個。舊格式純文字；綁定研究卡使用：文字|researchId 或 文字 | researchId</p>';
-    html += '<p><button type="button" data-case-playbook-save>Save Position Playbook</button></p>';
-    html += '<p data-case-playbook-error style="display:none"></p>';
+    html += `<details class="rc-drawer rc-form-drawer">
+      <summary class="rc-drawer-summary"><span>✎ 編輯 Position Playbook</span></summary>
+      <div class="rc-drawer-body rc-form-stack">
+        <div class="rc-two-col">
+          <label class="mr-block-label">Target Position<input data-case-playbook-target type="text" value="${this.escapeHtml(this.formatPlaybookInput(view.targetPosition))}"></label>
+          <label class="mr-block-label">Initial Position<input data-case-playbook-initial type="text" value="${this.escapeHtml(this.formatPlaybookInput(view.initialPosition))}"></label>
+        </div>
+        <label class="mr-block-label">Entry Triggers（一行一個）<textarea data-case-playbook-entry-triggers rows="3">${this.escapeHtml(this.formatPlaybookLines(view.entryTriggers))}</textarea></label>
+        <label class="mr-block-label">Monitoring Items（一行一個；綁定研究卡格式：文字 | researchId）<textarea data-case-playbook-monitoring-items rows="3">${this.escapeHtml(this.formatMonitoringEditorLines(view.monitoringItems))}</textarea></label>
+        <div><button type="button" class="mr-btn-primary" data-case-playbook-save>Save Position Playbook</button></div>
+        <p data-case-playbook-error style="display:none"></p>
+      </div>
+    </details>`;
+    html += '</section>';
     return html;
   },
 
@@ -2413,6 +2707,171 @@ const WorkflowEngine = {
     return `<ul>${list.map(item => `<li>${this.escapeHtml(item)}</li>`).join('')}</ul>`;
   },
 
+  computeImpliedMultiples(valuation) {
+    const price = Number(valuation?.currentPrice);
+    const hasPrice = valuation?.currentPrice != null && valuation?.currentPrice !== '' && Number.isFinite(price) && price > 0;
+    const mi = valuation?.methodInputs || {};
+    const numVal = (m, k) => {
+      const v = mi?.[m]?.[k]?.value;
+      const n = Number(v);
+      return (v != null && v !== '' && Number.isFinite(n)) ? n : null;
+    };
+    const refEps = numVal('Historical PE', 'referenceEPS');
+    const fwdEps = numVal('Forward PE', 'forwardEPS');
+    const bvps = numVal('PB / ROE', 'BVPS');
+    return {
+      ttmPE: (hasPrice && refEps && refEps > 0) ? (price / refEps) : null,
+      basePE: numVal('Historical PE', 'historicalPEBase'),
+      fwdPE: (hasPrice && fwdEps && fwdEps > 0) ? (price / fwdEps) : null,
+      baseFwdPE: numVal('Forward PE', 'reasonablePE'),
+      pb: (hasPrice && bvps && bvps > 0) ? (price / bvps) : null,
+      basePB: numVal('PB / ROE', 'reasonablePB')
+    };
+  },
+
+  formatFixedNum(val, digits = 2, suffix = '') {
+    if (val == null || val === '' || !Number.isFinite(Number(val))) return '--';
+    return Number(val).toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits
+    }) + suffix;
+  },
+
+  renderValuationSummaryHero(caseObj, valuation) {
+    const company = caseObj.company || {};
+    const currency = company.currency || '';
+    const profile = caseObj.valuationProfile || this.emptyValuationProfile();
+    const multiples = this.computeImpliedMultiples(valuation);
+    const ensured = this.ensureMethodInputs(valuation);
+    const selected = this.selectedValuationMethods(profile);
+    const roleByMethod = {};
+    selected.forEach(item => { roleByMethod[item.method] = item.role; });
+
+    const discNum = valuation.currentDiscount != null && Number.isFinite(Number(valuation.currentDiscount))
+      ? Number(valuation.currentDiscount)
+      : null;
+    const discBadgeClass = discNum == null
+      ? 'it-badge-neutral'
+      : (discNum >= 0 ? 'it-badge-positive' : 'it-badge-warning');
+    const discCaption = discNum == null
+      ? '尚未輸入現價或 Base'
+      : (discNum >= 0 ? '低於 Base（具折價空間）' : '高於 Base（現價溢價）');
+
+    const bear = valuation.bear != null && Number.isFinite(Number(valuation.bear)) ? Number(valuation.bear) : null;
+    const base = valuation.base != null && Number.isFinite(Number(valuation.base)) ? Number(valuation.base) : null;
+    const bull = valuation.bull != null && Number.isFinite(Number(valuation.bull)) ? Number(valuation.bull) : null;
+    const cur = valuation.currentPrice != null && Number.isFinite(Number(valuation.currentPrice)) ? Number(valuation.currentPrice) : null;
+    const caseNote = this.caseLevelMissingNote(profile, valuation);
+
+    let rangeBarHtml = '';
+    if (bear != null && base != null && bull != null && bull > bear) {
+      const span = bull - bear;
+      const clampPct = (v) => Math.max(0, Math.min(100, ((v - bear) / span) * 100));
+      const basePct = clampPct(base);
+      const curPct = cur != null ? clampPct(cur) : null;
+      rangeBarHtml = `<div class="ic-range-track" title="Bear → Base → Bull 區間定位">
+        <div class="ic-range-fill" style="width:${basePct.toFixed(1)}%"></div>
+        <span class="ic-range-base-tick" style="left:${basePct.toFixed(1)}%" title="Base ${this.formatFixedNum(base)}"></span>
+        ${curPct != null ? `<span class="ic-range-price-dot" style="left:${curPct.toFixed(1)}%" title="現價 ${this.formatFixedNum(cur)}"></span>` : ''}
+      </div>`;
+    }
+
+    const compareMethods = Object.keys(this.methodInputModels).filter(method => {
+      if (roleByMethod[method]) return true;
+      const fv = this.computeOneMethodFairValue(method, ensured.methodInputs);
+      return fv.bear != null || fv.base != null || fv.bull != null;
+    });
+
+    let html = '<section class="ic-val-hero" data-valuation-summary="1">';
+    if (caseNote && base == null && bear == null && bull == null) {
+      html += `<div class="ic-val-alert">尚未計算 Case 層級 Fair Value：${this.escapeHtml(caseNote)}</div>`;
+    }
+
+    html += '<div class="ic-kpi-grid">';
+
+    html += `<div class="ic-kpi-card">
+      <span class="rc-kpi-label">現價與折溢價</span>
+      <div class="ic-kpi-primary it-num">${cur != null ? this.escapeHtml(this.formatFixedNum(cur, 2)) : '--'} <small class="muted">${this.escapeHtml(currency)}</small></div>
+      <div class="ic-kpi-row">
+        <span class="it-badge ${discBadgeClass} it-num">折溢價 ${this.escapeHtml(this.formatPercent(valuation.currentDiscount))}</span>
+      </div>
+      <span class="rc-kpi-sub">${discCaption}</span>
+    </div>`;
+
+    html += `<div class="ic-kpi-card ic-kpi-card-highlight">
+      <span class="rc-kpi-label">目標價區間（${this.escapeHtml(profile.primaryMethod || '尚未指定主方法')}）</span>
+      <div class="ic-kpi-primary it-num">${this.escapeHtml(this.formatCaseLevelValue(valuation.base))}</div>
+      <div class="ic-scenario-mini it-num">
+        <span>Bear <strong>${this.escapeHtml(this.formatCaseLevelValue(valuation.bear))}</strong></span>
+        <span>Bull <strong>${this.escapeHtml(this.formatCaseLevelValue(valuation.bull))}</strong></span>
+      </div>
+      ${rangeBarHtml}
+    </div>`;
+
+    html += `<div class="ic-kpi-card">
+      <span class="rc-kpi-label">安全邊際與買進上限（Buy Under）</span>
+      <div class="ic-kpi-primary it-num">${this.escapeHtml(this.formatCaseLevelValue(valuation.buyUnder))}</div>
+      <div class="ic-mos-inline">
+        <span class="muted">MoS</span>
+        <input class="it-num" data-case-mos type="number" min="0" max="100" step="0.01" placeholder="0.20" value="${valuation.marginOfSafety == null ? '' : this.escapeHtml(valuation.marginOfSafety)}">
+        <button type="button" class="mr-btn-secondary ic-save-btn" data-case-mos-save>Save</button>
+      </div>
+      <span class="rc-kpi-sub it-num">目前設定：${this.escapeHtml(this.formatPercent(valuation.marginOfSafety))} 安全邊際</span>
+    </div>`;
+
+    html += `<div class="ic-kpi-card">
+      <span class="rc-kpi-label">本益比 / PB 位階（現價隱含）</span>
+      <div class="ic-multiples-list it-num">
+        <div><span>TTM P/E</span><strong>${this.escapeHtml(this.formatFixedNum(multiples.ttmPE, 2, 'x'))}</strong><small class="muted">基準 ${this.escapeHtml(this.formatFixedNum(multiples.basePE, 1, 'x'))}</small></div>
+        <div><span>Fwd P/E</span><strong>${this.escapeHtml(this.formatFixedNum(multiples.fwdPE, 2, 'x'))}</strong><small class="muted">基準 ${this.escapeHtml(this.formatFixedNum(multiples.baseFwdPE, 1, 'x'))}</small></div>
+        <div><span>P/B</span><strong>${this.escapeHtml(this.formatFixedNum(multiples.pb, 2, 'x'))}</strong><small class="muted">基準 ${this.escapeHtml(this.formatFixedNum(multiples.basePB, 1, 'x'))}</small></div>
+      </div>
+    </div>`;
+
+    html += '</div>';
+
+    if (compareMethods.length) {
+      html += `<div class="ic-compare-block">
+        <div class="ic-compare-head">
+          <span class="today-meta-label">多方法情境估值對照表（Scenario Matrix）</span>
+          <span class="muted it-num">單位：${this.escapeHtml(currency || '元/股')} · 等寬對齊</span>
+        </div>
+        <div class="it-table-wrap">
+          <table class="ic-compare-table">
+            <thead>
+              <tr>
+                <th>估值方法</th>
+                <th>角色</th>
+                <th class="it-num-right">Bear（悲觀）</th>
+                <th class="it-num-right">Base（基準）</th>
+                <th class="it-num-right">Bull（樂觀）</th>
+                <th>公式</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${compareMethods.map(method => {
+                const fv = this.computeOneMethodFairValue(method, ensured.methodInputs);
+                const role = roleByMethod[method] || '交叉參考';
+                const isPrimary = role === 'Primary Method';
+                return `<tr class="${isPrimary ? 'ic-row-primary' : ''}">
+                  <td><strong>${this.escapeHtml(method)}</strong></td>
+                  <td><span class="it-badge ${isPrimary ? 'it-badge-info' : 'it-badge-neutral'}">${this.escapeHtml(role)}</span></td>
+                  <td class="it-num it-num-right">${this.escapeHtml(this.formatFixedNum(fv.bear))}</td>
+                  <td class="it-num it-num-right"><strong>${this.escapeHtml(this.formatFixedNum(fv.base))}</strong></td>
+                  <td class="it-num it-num-right">${this.escapeHtml(this.formatFixedNum(fv.bull))}</td>
+                  <td class="muted ic-formula-col">${this.escapeHtml(this.fairValueFormulas[method] || '--')}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+    }
+
+    html += '</section>';
+    return html;
+  },
+
   async renderInvestmentCase(caseObj, container) {
     if (!container) return;
     if (!caseObj) {
@@ -2433,7 +2892,7 @@ const WorkflowEngine = {
     for (const researchId of researchIds) {
       const title = await this.researchTitle(researchId);
       researchItems.push(
-        `<li data-case-research-id="${this.escapeHtml(researchId)}">${this.escapeHtml(title)}</li>`
+        `<li class="rc-related-pill" data-case-research-id="${this.escapeHtml(researchId)}">${this.escapeHtml(title)} →</li>`
       );
     }
 
@@ -2452,64 +2911,83 @@ const WorkflowEngine = {
     }
     const gate = this.integrityGateView(gateCard, gateSources, layerThesis);
 
-    let html = `<h3>${this.escapeHtml(caseObj.title || caseObj.id)}</h3>`;
-    html += `<p><b>Company</b></p><p>${this.escapeHtml(companyLine || '--')}</p>`;
-    html += '<p><b>Research Cards</b></p>';
-    html += researchItems.length ? `<ul>${researchItems.join('')}</ul>` : '<p>--</p>';
-    html += this.renderDecisionSection(caseObj);
-    html += '<p data-case-decision-error style="display:none"></p>';
-    html += this.renderTraceChain(layerThesis, chainCases);
-    html += this.renderIntegrityGate(gate);
-    html += '<p><b>Investment Thesis</b></p>';
-    if (layerThesis) {
-      html += `<p data-case-thesis-id="${this.escapeHtml(layerThesis.thesisId)}">${this.escapeHtml(layerThesis.thesis || '--')}</p>`;
-      html += `<p>${this.escapeHtml(layerThesis.title || layerThesis.thesisId)} · Status: ${this.escapeHtml(layerThesis.status || '--')}</p>`;
-      html += `<p>Source: data/theses/${this.escapeHtml(layerThesis.thesisId)}.json</p>`;
-    } else {
-      html += '<p data-case-thesis-id="">尚未連結 Thesis</p>';
-      html += '<p><select data-case-existing-thesis style="max-width:24em">';
-      html += '<option value="">選擇既有 Thesis</option>';
-      html += theses.map(item =>
-        `<option value="${this.escapeHtml(item.thesisId)}">${this.escapeHtml(item.title || item.thesisId)}</option>`
-      ).join('');
-      html += '</select> <button type="button" data-case-link-thesis>連結 Thesis</button></p>';
+    let html = '<div class="ic-dossier">';
+
+    html += '<header class="rc-detail-header">';
+    html += `<div class="rc-detail-title-row"><h3>${this.escapeHtml(caseObj.title || caseObj.id)}</h3>`;
+    html += `<div class="rc-detail-meta it-num muted">${this.escapeHtml(companyLine || '--')} · 更新：${this.escapeHtml(caseObj.origin?.updatedAt || '--')}</div></div>`;
+    html += '<div class="rc-tag-strip">';
+    if (company.ticker) {
+      html += `<span class="it-badge rc-badge-ticker it-num">${this.escapeHtml(company.ticker)}</span>`;
     }
-    html += `<p><b>Case working notes</b></p><p>${this.escapeHtml(thesis.thesis || '--')}</p>`;
-    html += '<p><b>Growth Drivers</b></p>';
-    html += this.renderStringList(thesis.growthDrivers);
-    html += '<p><b>Competitive Advantage</b></p>';
-    html += `<p>${this.escapeHtml(thesis.competitiveAdvantage || '--')}</p>`;
-    html += '<p><b>Earnings Translation</b></p>';
-    html += `<p>${this.escapeHtml(thesis.earningsTranslation || '--')}</p>`;
-    html += `<p><b>Duration</b></p><p>${this.escapeHtml(thesis.duration || '--')}</p>`;
-    html += '<p><b>Supporting Evidence</b></p>';
-    html += this.renderEvidenceList(thesis.supportingEvidence);
-    html += '<p><b>Counter Evidence</b></p>';
-    html += this.renderEvidenceList(thesis.counterEvidence);
-    html += '<p><b>To Be Verified</b></p>';
-    html += this.renderEvidenceList(thesis.toBeVerified);
-    html += '<p><b>Kill Criteria</b></p>';
-    html += this.renderStringList(thesis.killCriteria);
-    html += `<p><b>Case working notes status</b></p><p>${this.escapeHtml(thesis.status || '--')}</p>`;
+    html += `<span class="it-badge it-badge-neutral">狀態：${this.escapeHtml(caseObj.status || 'draft')}</span>`;
+    if (caseObj.valuationProfile?.companyType) {
+      html += `<span class="it-badge it-badge-info">${this.escapeHtml(caseObj.valuationProfile.companyType)}</span>`;
+    }
+    if (thesis.duration) {
+      html += `<span class="rc-tag-pill">週期：${this.escapeHtml(thesis.duration)}</span>`;
+    }
+    html += '</div>';
+    if (researchItems.length) {
+      html += `<div class="ic-linked-research"><span class="today-meta-label">關聯研究卡</span><ul class="rc-related-pills">${researchItems.join('')}</ul></div>`;
+    }
+    html += '</header>';
+
+    html += this.renderValuationSummaryHero(caseObj, valuation);
     html += this.renderValuationProfile(caseObj.valuationProfile);
     html += this.renderValuationInputs(caseObj.valuationProfile, valuation, caseObj.researchIds);
-    html += '<p><b>Fair Value</b></p>';
-    const caseNote = this.caseLevelMissingNote(caseObj.valuationProfile, valuation);
-    if (caseNote && valuation.base == null && valuation.bear == null && valuation.bull == null) {
-      html += `<p>尚未計算：${this.escapeHtml(caseNote)}</p>`;
-    }
-    html += `<p>Bear: ${this.escapeHtml(this.formatCaseLevelValue(valuation.bear))}</p>`;
-    html += `<p>Base: ${this.escapeHtml(this.formatCaseLevelValue(valuation.base))}</p>`;
-    html += `<p>Bull: ${this.escapeHtml(this.formatCaseLevelValue(valuation.bull))}</p>`;
-    html += '<p>Margin of Safety: ';
-    html += `<input data-case-mos type="number" min="0" max="100" step="0.01" placeholder="0.20" `;
-    html += `value="${valuation.marginOfSafety == null ? '' : this.escapeHtml(valuation.marginOfSafety)}" `;
-    html += 'style="width:6em"> <button type="button" data-case-mos-save>Save</button></p>';
-    html += `<p>Buy Under: ${this.escapeHtml(this.formatCaseLevelValue(valuation.buyUnder))}</p>`;
-    html += `<p>Current Price: ${this.escapeHtml(this.formatNumber(valuation.currentPrice))}</p>`;
-    html += `<p>Current Discount: ${this.escapeHtml(this.formatPercent(valuation.currentDiscount))}</p>`;
+
+    html += `<details class="rc-drawer" open>
+      <summary class="rc-drawer-summary"><span>投資假設、正反證據與 Kill Criteria（Thesis & Working Notes）</span><span class="it-badge ${this.statusBadgeTone(layerThesis?.status || thesis.status)}">${this.escapeHtml(layerThesis?.status || thesis.status || 'forming')}</span></summary>
+      <div class="rc-drawer-body rc-core-section">
+        <div class="rc-two-col">
+          <div class="rc-subcard rc-thesis-panel">
+            <div class="today-meta-label">Thesis Layer</div>
+            ${layerThesis
+              ? `<div class="rc-thesis-head"><strong data-case-thesis-id="${this.escapeHtml(layerThesis.thesisId)}">${this.escapeHtml(layerThesis.title || layerThesis.thesisId)}</strong><span class="it-badge ${this.statusBadgeTone(layerThesis.status)}">Status: ${this.escapeHtml(layerThesis.status || '--')}</span></div>
+                 <p class="rc-core-text">${this.escapeHtml(layerThesis.thesis || '--')}</p>
+                 <p class="muted rc-small-meta">Source: <code>data/theses/${this.escapeHtml(layerThesis.thesisId)}.json</code></p>`
+              : `<p class="muted" data-case-thesis-id="">尚未連結 Thesis</p>
+                 <div class="rc-inline-actions">
+                   <select data-case-existing-thesis><option value="">選擇既有 Thesis</option>${theses.map(item =>
+                     `<option value="${this.escapeHtml(item.thesisId)}">${this.escapeHtml(item.title || item.thesisId)}</option>`
+                   ).join('')}</select>
+                   <button type="button" class="mr-btn-secondary" data-case-link-thesis>連結 Thesis</button>
+                 </div>`}
+          </div>
+          ${this.renderIntegrityGate(gate)}
+        </div>
+        ${this.renderTraceChain(layerThesis, chainCases)}
+
+        <div class="rc-subcard">
+          <div class="today-meta-label">Case working notes（狀態：${this.escapeHtml(thesis.status || '--')}）</div>
+          <p class="rc-core-text">${this.escapeHtml(thesis.thesis || '--')}</p>
+        </div>
+
+        <div class="rc-two-col">
+          <div class="rc-subcard"><div class="today-meta-label">Growth Drivers（成長動能）</div>${this.renderStringList(thesis.growthDrivers)}</div>
+          <div class="rc-subcard"><div class="today-meta-label">Competitive Advantage（競爭優勢）</div><p class="rc-core-text">${this.escapeHtml(thesis.competitiveAdvantage || '--')}</p></div>
+        </div>
+        <div class="rc-subcard">
+          <div class="today-meta-label">Earnings Translation（獲利與現金流轉化）</div>
+          <p class="rc-core-text">${this.escapeHtml(thesis.earningsTranslation || '--')}</p>
+        </div>
+        <div class="rc-two-col">
+          <div class="rc-subcard rc-evidence-support"><div class="today-meta-label">Supporting Evidence（支持證據）</div>${this.renderEvidenceList(thesis.supportingEvidence)}</div>
+          <div class="rc-subcard rc-evidence-counter"><div class="today-meta-label">Counter Evidence（反方證據）</div>${this.renderEvidenceList(thesis.counterEvidence)}</div>
+        </div>
+        <div class="rc-two-col">
+          <div class="rc-subcard"><div class="today-meta-label">To Be Verified（待驗證項目）</div>${this.renderEvidenceList(thesis.toBeVerified)}</div>
+          <div class="rc-subcard rc-evidence-counter"><div class="today-meta-label">Kill Criteria（假設失效條件）</div>${this.renderStringList(thesis.killCriteria)}</div>
+        </div>
+      </div>
+    </details>`;
+
+    html += this.renderDecisionSection(caseObj);
+    html += '<p data-case-decision-error style="display:none"></p>';
     html += this.renderPositionPlaybook(caseObj.positionPlaybook);
 
+    html += '</div>';
     container.innerHTML = html;
 
     container.querySelectorAll('[data-case-research-id]').forEach(el => {

@@ -22,6 +22,8 @@
 | **D-008** | 2026-12-05 | Anthropic Market Researcher 整合方案（方案 C） | 採分階段漸進整合（方案 C）：Phase A 先於 `workflows/market-research/` 建立去券商化、對齊 Investor DNA 與四級證據分離的 `agents/` 與 4 個 `skills/*/SKILL.md` 規格書（捨棄 `pptx-author` 移入 Parking Lot）；維持 D-004 免費公開來源邊界與 D-007 隔離邊界（規格書入 GitHub 版控，研究草稿一律落於本機 `research/_drafts/`，經 Human Gate 核准才合併進 `research/<id>/`）。待實戰驗證品質穩定後，Phase B 再評估以同一套規格書掛接本機 Python／Gemini 管線與網頁按鈕。 | 生效中 |
 | **D-009** | 2026-12-05 | Anthropic Model Builder 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/model-builder/` 建立對齊 Investment Case 架構之 `valuation-orchestrator.md` 與 3 個核心技能（`financial-quality-bridge`、`multi-method-valuation`、`model-audit`），沿用既有 `dna-valuation-check`、捨棄 `lbo-model`（Parking Lot）；所有數學計算（8 種估值法、安全邊際、2D 敏感度、反推預期與模型稽核）強制由確定性腳本 `scripts/model-builder-engine.py` 執行（禁止 LLM 心算）；草稿落於本機 `research/_model_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）進行首次實戰驗證；Phase B 接軌網頁投資個案介面並保留「可選匯出本機 `.xlsx` 試算表」能力。 | 生效中 |
 | **D-010** | 2026-12-05 | Anthropic Earnings Reviewer 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/earnings-review/` 建立 1 份主控 `earnings-orchestrator.md` 與 2 份核心技能（`earnings-call-forensics`、`thesis-trigger-check`），100% 直接複用既有 `model-audit` 與 `scripts/model-builder-engine.py`；支援公開來源查核＋使用者可選貼上本機法說逐字稿（無逐字稿標 `[NO_TRANSCRIPT]`，嚴守 D-004）；所有差異計算與估值 Before/After 漂移交由確定性腳本 `scripts/earnings-review-engine.py`；草稿落於本機 `research/_earnings_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）2026 Q3 財報與法說進行首次實戰覆盤。 | 生效中 |
+| **D-011** | 2026-12-05 | Anthropic Valuation Reviewer 處置決議（方案 A — Parking Lot） | 依 Handbook 11.4 Feature Gate 決議**暫不整合，整組移入 Parking Lot**。理由：其原始架構約 80% 屬私募基金中後台（GP/LP、Waterfall、ASC 820 未上市核算，違反 Handbook 4.5 與個人投資者定位），約 10% 已由既有 `model-audit` 與 `earnings-review` 涵蓋。僅留存兩項概念（跨個案過期估值檢查、Decision History 報酬歸因學習）備查，待未來正式啟動 `💼 投資組合` 頁面與 Phase 4 Parking Lot Review 時再回頭評估。 | Parking Lot（不重複討論） |
+| **D-012** | 2026-12-05 | 前端設計系統 V1.0 與市場慣例漲跌色 | 建立 `docs/design-system.md` 與 `style.css` 統一 `:root` Design Tokens（淺灰白工作檯 `#F8FAFC`、純白卡片 `#FFFFFF`、細邊框 `#E2E8F0`、微陰影、等寬數字 `tabular-nums`、跨裝置防溢出與窄螢幕自適應）；市場漲跌色採「**依市場慣例**」原則：台股（`data-market="tw"`）紅漲綠跌，美股／國際指標（`data-market="intl"`）綠漲紅跌，與風險／稽核／證據語意色清楚分離。 | 生效中 |
 
 ---
 
@@ -67,3 +69,25 @@
 - [x] **決策 D-010（2026-12-05）**：拍板採用方案 C，建立精簡複用版 `workflows/earnings-review/`（1 Agent + 2 Skills，100% 複用既有 `model-audit` 與 `model-builder-engine.py`），支援公開來源＋可選貼上法說逐字稿，Phase A 以雙鴻（3324）2026 Q3 財報與法說實戰驗證。
 - [x] **Phase A 規格書、確定性引擎與雙鴻（3324）2026 Q3 實戰入庫（2026-12-05）**：建立 `workflows/earnings-review/` 4 份規格書、`scripts/earnings-review-engine.py`（QoQ / YoY / bps 差異、單季 FCF 轉換率、估值 Before vs. After 漂移與三級 Decision Trigger）並通過 `tests/p2-116-earnings-review-phase-a.py`；完成雙鴻 2026 Q3 季報與法說壓力測試（判定 `CHALLENGED` / `RE_RUN_VALUATION`），經 Checkpoint 2 拍板追加至 `research/ai-liquid-cooling/` 並微調 `3324-ai-liquid-cooling` TTM EPS（`44.72` / Base `804.96`）。
 - [x] **Phase B 管線與網頁 Human Gate 覆盤介面落地（2026-12-05）**：建立零外部套件相依的 `scripts/run-earnings-review-ai.py`（動態讀取 `workflows/earnings-review/` 規格書，支援公開來源與可選貼上法說逐字稿文字，強制經 `earnings-review-engine.py` 計算與 `CRITICAL` 稽核阻擋），於 `serve.ps1` 掛接 `/api/earnings-review/*` 四個端點，並於「📋 投資個案」頁面新增 `js/earnings-review-ui.js`；通過 `tests/p2-117-earnings-review-phase-b.py` 與全套回歸測試。
+
+### 階段六：Phase 3 UI / UX — 統一設計規範與全站介面基礎升級（2026-12-05）
+- [x] **決策 D-012（2026-12-05）**：建立 `docs/design-system.md` 作為單一前端設計規範，並定案市場漲跌色採「依市場慣例」（台股紅漲綠跌、美股／國際綠漲紅跌）。
+- [x] **全站 CSS 變數統一與基礎版面升級（2026-12-05）**：重構 `style.css` 將所有頁面與三大工作流模組全面收斂至 `:root` 69 個 `--it-*` Design Tokens（`:root` 之外零硬編碼色碼）、全站數值強制 `tabular-nums`、補齊直屏窄螢幕（`@media (max-width: 768px)`）防溢位自適應並完整保留既有橫屏契約；微調 `js/data-engine.js` 與 `index.html` 使 Morning Brief 10 項市場表數值欄右對齊並依市場慣例上色；通過 `tests/p2-118-design-system-audit.py` 與全套回歸測試。
+- [x] **頁面模組 1 — Morning Brief 與今日工作檯（Daily Workbench）介面升級（2026-12-05）**：
+  - **Morning Brief（`#brief`）**：將「今日重點摘要」升級為置頂高層次主視覺卡（自動將 `台灣焦點` / `全球焦點` 拆為雙欄焦點卡，並內建直達「前往今日工作台 →」「檢視研究佇列」與區塊快速跳轉列）；將 `Today's 3 Things` 提昇至主摘要正下方以卡片網格呈現；移除重複的巢狀副標與多餘裝飾說明，新聞與後續事件卡改為排序徽章＋日期標籤＋簡潔「摘要／影響／關注點」標籤結構。
+  - **今日工作檯（`#today`）**：新增置頂「今日待辦與追蹤總覽」4 格 KPI 狀態卡（投資意義變化／Investor Watch／Investment Check／Research Queue，支援一鍵跳轉與動態下一步提示）；`Investor Watch` 與 `Investment Check` 改為結構化卡片（頂部狀態與 `UNKNOWN` 徽章、雙欄中繼資訊網格，並自動過濾與主題完全重複的原始文字）；`Research Queue` 改為帶來源徽章的卡片網格。
+  - **驗證**：新增並通過 `tests/p2-119-brief-today-workbench-audit.py`（連同 `p2-106`、`p2-110`、`p2-112`–`p2-118`、`015-thesis-layer.ps1` 全數 PASS，全站維持 `:root` 外零硬編碼色碼）。
+- [x] **頁面模組 2 — 研究佇列（Research Queue）與研究卡片（Research Cards）介面升級（2026-12-05）**：
+  - **統一清單卡片與標籤系統**：`#queueList` 與 `#cardList` 統一採用相同卡片圓角、內距與網格排版（`buildResearchListCard`），每張卡片固定顯示標的代號深色標籤（自動取自關聯投資個案，如 `3324`）、研究／結論狀態語意標籤（`supported` / `uncertain` / `研究中`）、來源標籤、兩行核心摘要與產業膠囊標籤，並同步升級 `Research Candidates` 與 `Opportunity Radar` 為一致卡片語彙。
+  - **可掃描研究卡詳情（核心論點摘要 + 關鍵指標）**：重構 `WorkflowEngine.renderResearch`，改為「頂部標題與標籤列（含可直達投資個案的標的代號按鈕）→ 4 格關鍵指標列（結論狀態 / Integrity Gate / 連結 Thesis / 來源與筆記數量）→ 核心摘要與 Investment Thesis 雙欄 → 結構化 Q1/Q2/Q3 研究結論與正反證據對照 → 橫向 `Research → Thesis → Case → Decision` 追溯鏈」；長篇研究筆記自動抽取主題標籤並以兩行預覽＋單鍵展開折疊，次要區塊（來源／時間軸／結論歷史／Evidence Intake）與編輯表單改為折疊抽屜，大幅縮減單卡捲動長度並完整保留所有既有功能與 DOM 合約。
+  - **驗證**：新增並通過 `tests/p2-120-queue-and-research-cards-audit.py`（連同 `p2-106`、`p2-110`、`p2-112`–`p2-119`、`015-thesis-layer.ps1` 全 12 項檢核 PASS）。
+- [x] **頁面模組 3 — 投資案估值（Investment Case Valuation）介面升級（2026-12-06）**：
+  - **投資個案清單卡片（`#caseList`）**：升級為統一卡片網格，直接顯示標的代號、主估值方法、狀態標籤與三欄迷你估值條（現價 / Base / Buy Under，全套用 `tabular-nums`）。
+  - **頂部關鍵估值指標卡與情境對照表**：重構 `WorkflowEngine.renderInvestmentCase`，將原本埋在最底部的估值結果置頂為 4 格摘要指標卡（現價與折溢價、目標價 Bear/Base/Bull 區間＋視覺定位條、安全邊際與 Buy Under 內聯調整、現價隱含 TTM P/E / Forward P/E / P/B 位階），下方緊接橫向防溢位「多方法情境估值對照表（Scenario Matrix）」，所有數值右對齊且強制等寬。
+  - **分區對齊計算明細與假設條件**：`Valuation Profile` 改為 4 欄配置卡；估值輸入拆為「已選用主／次／交叉驗證方法（預設展開、表格對齊參數／輸入／來源／日期／儲存）」與「其他 5 種備用方法（折疊抽屜）」並移除行內硬編碼警語色碼；Thesis / Working Notes、Investment Decision 與 Position Playbook 同步收斂為對齊卡片與可折疊編輯抽屜。
+  - **驗證**：新增並通過 `tests/p2-121-investment-case-valuation-audit.py`（連同 `p2-106`、`p2-110`、`p2-112`–`p2-120`、`015-thesis-layer.ps1` 全 13 項檢核 PASS，全站維持 `:root` 外零硬編碼色碼）。
+- [x] **頁面模組 4 — 投資組合檢視（Portfolio Review）落地與窄螢幕保護（2026-12-06）**：
+  - **本機私密資料接口（Local-first）**：於 `serve.ps1` 新增 `GET / POST /api/portfolio`（寫入本機 `data/portfolio.json`，並同步列入 `.gitignore` 嚴防外洩），支援人工新增／編輯／刪除持股與一鍵帶入既有 Investment Cases（絕不捏造假持股，不輸出買賣指令）。
+  - **核心／衛星視覺分群與頂部總覽**：建立 `js/portfolio-ui.js`，頂部提供 4 格總覽 KPI（總持股市值、Core 8–10 年／Satellite 3–5 年雙色配置條、依市場慣例著色之未實現損益與報酬率、投資個案覆蓋率）；支援「核心／衛星分組（預設）」「僅看核心」「僅看衛星」「依產業類別分組」四種檢視模式，並附帶「追蹤中投資個案（尚未列入持股）」對照表。
+  - **固定表頭＋首欄固定＋窄螢幕橫向捲動保護**：持股明細表以 `<colgroup>` 精準分配 10 欄比例並強制 `table-layout: fixed`、`tabular-nums` 右對齊、`position: sticky` 固定表頭與首欄（標的／代號），外層包覆平滑觸控捲動容器與窄螢幕滑動提示，確保透過手機或縮小視窗經 Tailscale 連線檢視時零跑版。
+  - **驗證**：新增並通過 `tests/p2-122-portfolio-review-audit.py`（含 `serve.ps1` PowerShell AST 零語法錯誤檢查，連同 `p2-106`、`p2-110`、`p2-112`–`p2-121`、`015-thesis-layer.ps1` 全 14 項檢核 PASS）。

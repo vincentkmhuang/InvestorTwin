@@ -40,6 +40,7 @@ research/
 data/investor-watch.json
 data/investment-checks.json
 data/investment-cases.json
+data/portfolio.json
 data/investment-thesis.json
 data/meaning-gate-state.json
 data/research-queue.json

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Investor Twin v0.5</title>
-<link rel="stylesheet" href="style.css?v=p2reva8"></head>
+<link rel="stylesheet" href="style.css?v=ds6"></head>
 <body>
 <aside>
 <h2>投資雙胞胎</h2>
@@ -24,27 +24,50 @@
 <h1 id="title">Morning Brief</h1>
 
 <div id="brief" class="page morning-brief" data-morning-brief="1">
-<section class="box" id="briefExecutiveSummary">
-<h2>Executive Summary</h2>
-<p class="morning-brief-date">Brief 日期：<span id="morningBriefDate">--</span> <span id="morningBriefSpecBadge" class="reva8-spec-badge" style="display:none"></span></p>
+<section class="box brief-hero" id="briefExecutiveSummary">
+<div class="section-head-row brief-hero-head">
+<div class="section-head-main">
+<h2>今日重點摘要</h2>
+<span id="morningBriefSpecBadge" class="reva8-spec-badge" style="display:none"></span>
+</div>
+<p class="morning-brief-date">Brief 日期：<span id="morningBriefDate">--</span></p>
+</div>
 <div id="morningExecutiveSummary" class="brief-exec-cards" aria-live="polite"></div>
-<h3 class="reva2-heading">市場核心摘要</h3>
-<p id="morningRevA2CoreSummary" class="reva2-core-summary"></p>
+<div id="morningRevA2CoreSummary" class="reva2-core-summary"></div>
+<div class="brief-hero-actions" aria-label="快速動作">
+<div class="brief-hero-cta-group">
+<button type="button" class="mr-btn-primary" onclick="showPage('today')">前往今日工作台 →</button>
+<button type="button" class="mr-btn-secondary" onclick="showPage('queue')">檢視研究佇列</button>
+</div>
+<div class="brief-hero-jump-group">
+<a href="#briefMarketTemperature" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefMarketTemperature')?.scrollIntoView({behavior:'smooth',block:'start'})">市場資訊表</a>
+<a href="#briefUpcomingEvents" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefUpcomingEvents')?.scrollIntoView({behavior:'smooth',block:'start'})">後續重要事件</a>
+<a href="#briefMacroLens" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefMacroLens')?.scrollIntoView({behavior:'smooth',block:'start'})">總經觀點</a>
+</div>
+</div>
+</section>
+
+<section class="box brief-three-things-box" id="briefThreeThings">
+<div class="section-head-row">
+<h2>Today's 3 Things</h2>
+<span class="it-badge it-badge-info">今日投資意義變化 · 0–3 件</span>
+</div>
+<ul id="morningTodaysThreeThings"></ul>
 </section>
 
 <section class="box" id="briefMarketTemperature">
-<h2>市場溫度</h2>
-<p class="section-role muted">市場現在在哪裡｜Detect，不 Decide</p>
-<p id="morningMarketTemperatureNote" class="morning-brief-summary" style="white-space:pre-wrap"></p>
-<h3 class="reva2-heading">市場資訊表</h3>
-<p class="section-role muted">固定 10 項指標｜缺漏不猜補</p>
+<div class="section-head-row">
+<h2>市場溫度與資訊表</h2>
+<span class="it-badge it-badge-neutral">固定 10 項指標 · 缺漏不猜補</span>
+</div>
+<p id="morningMarketTemperatureNote" class="morning-brief-summary brief-temp-note" style="white-space:pre-wrap"></p>
 <div class="reva2-table-wrap">
 <table id="morningRevA2MarketTable" class="reva2-market-table">
 <thead>
 <tr>
 <th>指標</th>
-<th>最新值／收盤</th>
-<th>當日漲跌</th>
+<th class="it-num-right">最新值／收盤</th>
+<th class="it-num-right">當日漲跌</th>
 <th>資料時間</th>
 <th>來源</th>
 </tr>
@@ -56,25 +79,30 @@
 </section>
 
 <section class="box" id="briefGlobalMarket">
-<h2>全球市場與新聞</h2>
-<h3 class="reva2-heading">全球前五大新聞</h3>
+<div class="section-head-row">
+<h2>全球重點新聞</h2>
+<span class="it-badge it-badge-neutral">Top 5</span>
+</div>
 <ul id="morningRevA2GlobalTop5" class="reva2-news-list"></ul>
 <p id="morningGlobalMarket" class="sr-only" aria-hidden="true"></p>
 <ul id="morningGlobalNews"></ul>
 </section>
 
 <section class="box" id="briefTaiwanMarket">
-<h2>台灣市場與新聞</h2>
-<h3 class="reva2-heading">台灣前五大新聞</h3>
+<div class="section-head-row">
+<h2>台灣重點新聞</h2>
+<span class="it-badge it-badge-neutral">Top 5</span>
+</div>
 <ul id="morningRevA2TaiwanTop5" class="reva2-news-list"></ul>
 <p id="morningTaiwanMarket" class="sr-only" aria-hidden="true"></p>
 <ul id="morningTaiwanNews"></ul>
 </section>
 
 <section class="box" id="briefMacroLens">
-<h2>Macro Decision Lens</h2>
-<p class="section-role muted">宏觀因素如何約束或支持市場</p>
-<h3 class="reva2-heading">總經市場觀點</h3>
+<div class="section-head-row">
+<h2>總經市場觀點</h2>
+<span class="it-badge it-badge-neutral">Macro Decision Lens</span>
+</div>
 <ul id="morningRevA8MacroDimensions" class="reva8-macro-dims"></ul>
 <div id="morningRevA8CausalChain" class="reva8-causal-chain" style="display:none"></div>
 <p id="morningRevA2Interpretation" class="reva2-interpretation"></p>
@@ -83,112 +111,195 @@
 </section>
 
 <section class="box" id="briefUpcomingEvents">
-<h2>Key Events / What to Watch</h2>
-<p class="section-role muted">接下來市場需要注意什麼，不是新聞重貼</p>
-<h3 class="reva2-heading">後續應注意事項</h3>
-<ul id="morningRevA2Upcoming" class="reva2-upcoming-list"></ul>
+<div class="section-head-row">
+<h2>後續應注意事項</h2>
+<span class="it-badge it-badge-warning">Key Events · What to Watch</span>
+</div>
 <p id="morningRevA8WatchReminder" class="reva8-watch-reminder" style="display:none"></p>
+<ul id="morningRevA2Upcoming" class="reva2-upcoming-list"></ul>
 <ul id="morningUpcomingEvents"></ul>
 </section>
 
-<section class="box" id="briefThreeThings">
-<h2>Today's 3 Things</h2>
-<p class="section-role muted">今天對我的投資意義是否變化｜0～3 件｜不是 Brief Top 3</p>
-<ul id="morningTodaysThreeThings"></ul>
-</section>
-
 <section class="box" id="todayAiHighlights" style="display:none">
+<div class="section-head-row">
 <h2>產業／敘事摘要</h2>
-<p class="section-role muted">既有 Brief highlights（顯示層；非新資料）</p>
+<span class="it-badge it-badge-neutral">Highlights</span>
+</div>
 <ul id="morningAiHighlights"></ul>
 </section>
 
 <section class="box" id="morningRadarSection" style="display:none">
+<div class="section-head-row">
 <h2 id="morningRadarTitle">Opportunity Radar</h2>
+<span class="it-badge it-badge-info">機會追蹤</span>
+</div>
 <ul id="morningOpportunityRadar"></ul>
 </section>
 </div>
 
 <div id="today" class="page today-workspace" data-today-v2="1" style="display:none">
-<!-- Today Workspace V2.0: meaning changes → Investor Watch → Research Queue (not a second Brief) -->
+<!-- Today Workspace V2.0: meaning changes → Investor Watch → Investment Check → Research Queue -->
+
+<section class="box today-summary-bar" id="todayWorkbenchSummary" aria-label="今日工作檯狀態總覽">
+<div class="section-head-row today-summary-head">
+<div>
+<h2>今日待辦與追蹤總覽</h2>
+<p class="section-role muted" id="todayNextActionCue">檢視投資意義變化、待驗證觀察與研究排程（Impact ≠ Recommendation）</p>
+</div>
+<div class="today-summary-head-actions">
+<button type="button" class="mr-btn-secondary" onclick="showPage('brief')">← 返回 Morning Brief</button>
+<button type="button" class="mr-btn-primary" onclick="showPage('queue')">開啟研究佇列</button>
+</div>
+</div>
+<div class="today-kpi-grid">
+<button type="button" class="today-kpi-card" data-kpi="meaning" onclick="document.getElementById('todayMeaningSection')?.scrollIntoView({behavior:'smooth',block:'start'})">
+<span class="today-kpi-label">投資意義變化</span>
+<span class="today-kpi-value it-num" id="todayKpiMeaning">0</span>
+<span class="today-kpi-sub" id="todayKpiMeaningSub">今日尚無變化</span>
+</button>
+<button type="button" class="today-kpi-card" data-kpi="watch" onclick="document.getElementById('todayInvestorWatchSection')?.scrollIntoView({behavior:'smooth',block:'start'})">
+<span class="today-kpi-label">Investor Watch</span>
+<span class="today-kpi-value it-num" id="todayKpiWatch">0</span>
+<span class="today-kpi-sub" id="todayKpiWatchSub">持續觀察中</span>
+</button>
+<button type="button" class="today-kpi-card" data-kpi="check" onclick="document.getElementById('todayInvestmentCheckSection')?.scrollIntoView({behavior:'smooth',block:'start'})">
+<span class="today-kpi-label">Investment Check</span>
+<span class="today-kpi-value it-num" id="todayKpiCheck">0</span>
+<span class="today-kpi-sub" id="todayKpiCheckSub">待檢查問題</span>
+</button>
+<button type="button" class="today-kpi-card" data-kpi="queue" onclick="document.getElementById('todayQueueSection')?.scrollIntoView({behavior:'smooth',block:'start'})">
+<span class="today-kpi-label">Research Queue</span>
+<span class="today-kpi-value it-num" id="todayKpiQueue">0</span>
+<span class="today-kpi-sub" id="todayKpiQueueSub">排隊研究項目</span>
+</button>
+</div>
+</section>
 
 <section class="box today-meaning" id="todayMeaningSection" data-today-role="meaning-changes">
+<div class="section-head-row">
 <h2>今日值得注意的投資變化</h2>
-<p class="section-role muted">AI 發現的投資意義變化｜最多三件｜不是市場新聞 dump</p>
+<span class="it-badge it-badge-info" id="todayMeaningBadge">最多 3 件</span>
+</div>
 <div id="todayMeaningEmpty" class="today-empty-state" style="display:none" data-today-empty="1">
-<p><b>今天沒有需要特別提高注意力的投資變化。</b></p>
-<p class="muted">Morning Brief 中的重要市場資訊，目前沒有新的 Evidence 足以改變投資意義，也沒有需要立即進一步研究的問題。</p>
+<p><b>今天沒有需要特別提高注意力的投資變化。</b> 目前尚無新的 Evidence 足以改變既有投資假設。</p>
 </div>
 <div id="morningCandidateAttention" data-candidate-attention="1"></div>
-<p class="muted today-meaning-gate-hint">Disposition（Ignore / Watch / Link / Queue）請至研究佇列 Human Gate。不在此頁直接裁決。</p>
+<div class="today-meaning-gate-footer">
+<span class="muted today-meaning-gate-hint">正式裁決（Ignore / Watch / Link / Queue）請至 Human Gate 執行。</span>
+<button type="button" class="today-inline-link-btn" onclick="if(typeof CandidateGate!=='undefined')CandidateGate.goToHumanGate()">前往 Human Gate →</button>
+</div>
 </section>
 
 <section class="box today-investor-watch" id="todayInvestorWatchSection" data-today-role="investor-watch">
-<h2>Investor Watch｜我想請 Investor Twin 幫我注意</h2>
-<p class="section-role muted">你的直覺／疑問／觀察｜不是 FACT｜無重大新 Evidence 時保持安靜</p>
+<div class="section-head-row">
+<h2>Investor Watch｜觀察清單</h2>
+<span class="it-badge it-badge-neutral" id="todayWatchBadge">非 FACT · 待驗證</span>
+</div>
 <div id="todayInvestorWatch"></div>
 </section>
 
 <section class="box today-investment-check" id="todayInvestmentCheckSection" data-today-role="investment-check">
-<h2>🔎 Investment Check｜投資檢查</h2>
-<p class="section-role muted">這個變化會不會影響我的投資？｜入口階段｜不做自動估值／買賣建議</p>
+<div class="section-head-row">
+<h2>Investment Check｜投資檢查</h2>
+<span class="it-badge it-badge-neutral" id="todayCheckBadge">入口階段 · 不做買賣建議</span>
+</div>
 <div id="todayInvestmentCheck"></div>
 </section>
 
 <section class="box today-queue" id="todayQueueSection" data-today-role="research-queue">
-<h2>Research Queue</h2>
-<p class="section-role muted">沿用既有研究佇列｜有足夠 Evidence 後再升級研究</p>
-<ul id="todayQueueList"></ul>
-<p class="today-queue-actions">
-<button type="button" id="todayQueueOpenBtn">開啟完整研究佇列</button>
-</p>
+<div class="section-head-row">
+<h2>Research Queue｜研究佇列</h2>
+<div class="section-head-right">
+<span class="it-badge it-badge-info" id="todayQueueBadge">0 項</span>
+<button type="button" id="todayQueueOpenBtn">完整佇列 →</button>
+</div>
+</div>
+<ul id="todayQueueList" class="today-queue-grid"></ul>
 </section>
 </div>
 
 <div id="queue" class="page" style="display:none">
 <section class="box">
+<div class="section-head-row">
 <h2>研究佇列</h2>
-<input id="topic" placeholder="新增研究主題">
-<button onclick="add()">加入</button>
-<ul id="queueList"></ul>
+<span class="it-badge it-badge-info" id="queueCountBadge">0 項</span>
+</div>
+<div class="queue-add-bar">
+<input id="topic" type="text" placeholder="輸入新研究主題（例如：HVDC 電源架構）">
+<button type="button" class="mr-btn-primary" onclick="add()">加入佇列</button>
+</div>
+<ul id="queueList" class="rc-card-grid"></ul>
 </section>
 <section class="box">
+<div class="section-head-row">
 <h2>Research Candidates</h2>
+<span class="it-badge it-badge-warning">Human Gate · 人工裁決</span>
+</div>
 <div id="queueResearchCandidates"></div>
 </section>
 <section class="box">
+<div class="section-head-row">
 <h2>Opportunity Radar</h2>
-<ul id="queueOpportunityRadar"></ul>
+<span class="it-badge it-badge-info">機會雷達</span>
+</div>
+<ul id="queueOpportunityRadar" class="rc-radar-grid"></ul>
 </section>
 </div>
 
 <div id="cards" class="page" style="display:none">
 <section class="box" id="marketResearchWorkflowBox" data-market-research-ui="1">
-<h2>🔬 AI 市場研究工作流（Market Researcher｜Phase B）</h2>
-<p class="section-role muted">依 workflows/market-research/ 規格執行｜先審大綱 → 公開蒐證寫入本機草稿 → 人工核准入庫（Impact ≠ Recommendation）</p>
+<div class="section-head-row">
+<h2>🔬 AI 市場研究工作流（Market Researcher）</h2>
+<span class="it-badge it-badge-info">Phase B · Human Gate</span>
+</div>
+<p class="section-role muted">先審大綱 → 公開蒐證寫入本機草稿 → 人工核准入庫（Impact ≠ Recommendation）</p>
 <div id="marketResearchWorkflowRoot"></div>
 </section>
-<section class="box"><h2>所有研究卡</h2><ul id="cardList"></ul></section>
 <section class="box">
-<h2>研究卡</h2>
+<div class="section-head-row">
+<h2>所有研究卡</h2>
+<span class="it-badge it-badge-neutral" id="cardListCountBadge">0 張</span>
+</div>
+<ul id="cardList" class="rc-card-grid"></ul>
+</section>
+<section class="box rc-detail-shell">
+<div class="section-head-row">
+<h2>研究卡詳情</h2>
+<span class="it-badge it-badge-neutral">核心論點摘要 · 關鍵指標</span>
+</div>
 <div id="card">請選擇研究卡</div>
 </section>
 </div>
 
 <div id="cases" class="page" style="display:none">
 <section class="box" id="modelBuilderWorkflowBox" data-model-builder-ui="1">
-<h2>🧮 估值建模與獨立稽核工作流（Model Builder｜Phase B）</h2>
-<p class="section-role muted">依 workflows/model-builder/ 規格執行｜確定性計算 8 大估值法＋model-audit 稽核＋可選匯出本機 .xlsx 試算表（Impact ≠ Recommendation）</p>
+<div class="section-head-row">
+<h2>🧮 估值建模與獨立稽核工作流（Model Builder）</h2>
+<span class="it-badge it-badge-info">Phase B · 8 大估值法</span>
+</div>
+<p class="section-role muted">確定性計算 8 大估值法＋model-audit 稽核＋可選匯出本機 .xlsx 試算表（Impact ≠ Recommendation）</p>
 <div id="modelBuilderWorkflowRoot"></div>
 </section>
 <section class="box" id="earningsReviewWorkflowBox" data-earnings-review-ui="1">
-<h2>📊 季報覆盤與假設壓力測試（Earnings Reviewer｜Phase B）</h2>
-<p class="section-role muted">依 workflows/earnings-review/ 規格執行｜對撞既有 Thesis／Kill Criteria＋估值前後漂移＋可選貼上法說逐字稿（Impact ≠ Recommendation）</p>
+<div class="section-head-row">
+<h2>📊 季報覆盤與假設壓力測試（Earnings Reviewer）</h2>
+<span class="it-badge it-badge-info">Phase B · Decision Trigger</span>
+</div>
+<p class="section-role muted">對撞既有 Thesis／Kill Criteria＋估值前後漂移＋可選貼上法說逐字稿（Impact ≠ Recommendation）</p>
 <div id="earningsReviewWorkflowRoot"></div>
 </section>
-<section class="box"><h2>Investment Cases</h2><ul id="caseList"></ul></section>
 <section class="box">
-<h2>Investment Case</h2>
+<div class="section-head-row">
+<h2>Investment Cases｜投資個案清單</h2>
+<span class="it-badge it-badge-neutral" id="caseListCountBadge">0 筆</span>
+</div>
+<ul id="caseList" class="rc-card-grid"></ul>
+</section>
+<section class="box ic-detail-shell">
+<div class="section-head-row">
+<h2>Investment Case｜估值摘要與明細</h2>
+<span class="it-badge it-badge-neutral">頂部關鍵指標 · 分區假設對齊</span>
+</div>
 <div id="caseView">請選擇 Investment Case</div>
 </section>
 </div>
@@ -230,18 +341,20 @@
 <p>Morning Brief → 研究卡 → 投資決策</p>
 </section></div>
 
-<div id="portfolio" class="page" style="display:none">
-<section class="box"><h2>投資組合（預留）</h2></section></div>
+<div id="portfolio" class="page" data-portfolio-review="1" style="display:none">
+<div id="portfolioReviewRoot"></div>
+</div>
 
-<script src="js/data-engine.js?v=p2reva8b"></script>
-<script src="js/workflow-engine.js?v=007a1&ui=0081c"></script>
+<script src="js/data-engine.js?v=ds4"></script>
+<script src="js/workflow-engine.js?v=ds5"></script>
 <script src="js/knowledge-engine.js?v=005c5"></script>
 <script src="js/investment-meaning-gate.js?v=012tw6"></script>
-<script src="js/candidate-gate.js?v=012tw8"></script>
-<script src="js/investor-watch.js?v=012tw3"></script>
-<script src="js/investment-check.js?v=012tw4"></script>
+<script src="js/candidate-gate.js?v=ds4"></script>
+<script src="js/investor-watch.js?v=ds3"></script>
+<script src="js/investment-check.js?v=ds3"></script>
 <script src="js/market-research-ui.js?v=p2mr1"></script>
 <script src="js/model-builder-ui.js?v=p2mb1"></script>
 <script src="js/earnings-review-ui.js?v=p2er1"></script>
-<script src="app.js?v=012tw10"></script>
+<script src="js/portfolio-ui.js?v=ds6"></script>
+<script src="app.js?v=ds6"></script>
 </main></body></html>
