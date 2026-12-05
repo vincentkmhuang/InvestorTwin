@@ -58,6 +58,60 @@ function Write-Utf8Text($path, $text) {
   [System.IO.File]::WriteAllText($path, $text, (Get-Utf8NoBom))
 }
 
+function Resolve-InvestorTwinPython {
+  $candidates = @(
+    $env:INVESTORTWIN_PYTHON,
+    'C:\Users\Vince\AppData\Local\Python\pythoncore-3.14-64\python.exe',
+    'C:\Users\Vince\AppData\Local\Python\bin\python.exe'
+  ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+  $found = $candidates | Select-Object -First 1
+  if ($found) { return $found }
+  $cmd = Get-Command python -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  return $null
+}
+
+function Invoke-MarketResearchRunner($rootPath, [string[]]$argList) {
+  $pyExe = Resolve-InvestorTwinPython
+  if (-not $pyExe) {
+    return [PSCustomObject]@{ exitCode = 1; payload = @{ ok = $false; error = 'python_not_found'; message = '找不到本機 Python 執行檔' } }
+  }
+  $scriptPath = Join-Path $rootPath 'scripts\run-market-research-ai.py'
+  if (-not (Test-Path -LiteralPath $scriptPath)) {
+    return [PSCustomObject]@{ exitCode = 1; payload = @{ ok = $false; error = 'runner_missing'; message = '找不到 scripts/run-market-research-ai.py' } }
+  }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $pyExe
+  $quoted = @($scriptPath, '--root', $rootPath) + $argList | ForEach-Object {
+    $s = [string]$_
+    if ($s -match '[\s"]') { '"' + ($s -replace '"', '\"') + '"' } else { $s }
+  }
+  $psi.Arguments = ($quoted -join ' ')
+  $psi.WorkingDirectory = $rootPath
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+  $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  [void]$proc.Start()
+  $stdout = $proc.StandardOutput.ReadToEnd()
+  $stderr = $proc.StandardError.ReadToEnd()
+  $proc.WaitForExit()
+  $code = $proc.ExitCode
+  $parsed = $null
+  if (-not [string]::IsNullOrWhiteSpace($stdout)) {
+    try { $parsed = $stdout.Trim() | ConvertFrom-Json } catch { $parsed = $null }
+  }
+  if ($null -eq $parsed) {
+    $errMsg = if (-not [string]::IsNullOrWhiteSpace($stderr)) { $stderr.Trim() } else { $stdout.Trim() }
+    $parsed = @{ ok = $false; error = 'runner_output_error'; message = $errMsg }
+  }
+  return [PSCustomObject]@{ exitCode = $code; payload = $parsed }
+}
+
 function ConvertTo-JsonArrayText($items) {
   $list = @($items)
   if ($list.Count -eq 0) { return '[]' }
@@ -2914,6 +2968,72 @@ while ($listener.IsListening) {
       } else {
         Send-Json $response @{ error = 'invalid_payload'; message = 'case, companyType, confirmValuationProfile, methodInput, marginOfSafety, thesisEvidence, thesisId, decision, positionPlaybook, or monitoringTrigger is required' } 400
       }
+      }
+    }
+    elseif ($localPath -eq '/api/market-research/drafts' -and $method -eq 'GET') {
+      $res = Invoke-MarketResearchRunner $root @('--mode', 'list-drafts')
+      if ($res.exitCode -eq 0) {
+        Send-Json $response $res.payload 200
+      } else {
+        Send-Json $response $res.payload 500
+      }
+    }
+    elseif ($localPath -eq '/api/market-research/outline' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $topic = if ($body -and $body.topic) { ([string]$body.topic).Trim() } else { '' }
+      $cardId = if ($body -and $body.cardId) { ([string]$body.cardId).Trim() } else { '' }
+      $thesisId = if ($body -and $body.thesisId) { ([string]$body.thesisId).Trim() } else { '' }
+      $skillsCsv = if ($body -and $body.skills) { (@($body.skills) -join ',') } else { '' }
+      if (-not $topic -and -not $cardId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '請輸入研究主題或選擇既有研究卡' } 400
+      } else {
+        $runnerArgs = @('--mode', 'outline')
+        if ($topic) { $runnerArgs += @('--topic', $topic) }
+        if ($cardId) { $runnerArgs += @('--card-id', $cardId) }
+        if ($thesisId) { $runnerArgs += @('--thesis-id', $thesisId) }
+        if ($skillsCsv) { $runnerArgs += @('--skills', $skillsCsv) }
+        if ($body -and $body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+        $res = Invoke-MarketResearchRunner $root $runnerArgs
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
+      }
+    }
+    elseif ($localPath -eq '/api/market-research/run' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      if (-not $body -or -not (Test-IsJsonObject $body.outline)) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '必須先提供經人類核准的 outline 物件' } 400
+      } else {
+        $tmpDir = Join-Path $root 'tmp'
+        if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null }
+        $tmpOutline = Join-Path $tmpDir ('mr-outline-' + [Guid]::NewGuid().ToString('N') + '.json')
+        try {
+          Write-Utf8Text $tmpOutline ($body.outline | ConvertTo-Json -Depth 10)
+          $runnerArgs = @('--mode', 'run', '--outline-file', $tmpOutline)
+          if ($body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+          $res = Invoke-MarketResearchRunner $root $runnerArgs
+          $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+          Send-Json $response $res.payload $status
+        } finally {
+          if (Test-Path -LiteralPath $tmpOutline) { Remove-Item -LiteralPath $tmpOutline -Force -ErrorAction SilentlyContinue }
+        }
+      }
+    }
+    elseif ($localPath -eq '/api/market-research/approve' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $draftId = if ($body -and $body.draftId) { ([string]$body.draftId).Trim() } else { '' }
+      if (-not $draftId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'draftId is required' } 400
+      } else {
+        $runnerArgs = @('--mode', 'approve', '--draft-id', $draftId)
+        if ($body.applyThesis -eq $true) { $runnerArgs += '--apply-thesis' }
+        if ($body.addQueue -eq $false) { $runnerArgs += '--no-queue' }
+        $res = Invoke-MarketResearchRunner $root $runnerArgs
+        if ($res.exitCode -eq 0) {
+          Update-KnowledgeIndex -RootPath $root | Out-Null
+          Send-Json $response $res.payload 200
+        } else {
+          Send-Json $response $res.payload 400
+        }
       }
     }
     elseif ($localPath -match '^/api/research/(.+)$' -and $method -eq 'POST') {

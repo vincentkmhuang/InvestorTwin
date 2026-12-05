@@ -27,6 +27,29 @@ async function init() {
   renderRecentResearch();
   render();
   renderCaseList();
+  if (typeof MarketResearchUI !== 'undefined') {
+    await MarketResearchUI.init({
+      cardIds: explorerCardIds,
+      onApproved: async (cardId) => {
+        await WorkflowEngine.init();
+        await KnowledgeEngine.init();
+        await loadExplorerCardIds();
+        if (cardId) {
+          try { await WorkflowEngine.loadResearch(cardId); } catch (_) {}
+        }
+        MarketResearchUI.populateExistingCardsSelect(explorerCardIds);
+        renderKnowledgeExplorer();
+        renderRecentResearch();
+        await render();
+        if (cardId) {
+          await openResearchCard(cardId, document.getElementById('card'), {
+            resetPath: true,
+            fromPage: 'cards'
+          });
+        }
+      }
+    });
+  }
   applyingHistory = true;
   try {
     await restoreViewFromHash();
