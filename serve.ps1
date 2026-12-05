@@ -72,13 +72,21 @@ function Resolve-InvestorTwinPython {
 }
 
 function Invoke-MarketResearchRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-market-research-ai.py' $argList
+}
+
+function Invoke-ModelBuilderRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-model-builder-ai.py' $argList
+}
+
+function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
     return [PSCustomObject]@{ exitCode = 1; payload = @{ ok = $false; error = 'python_not_found'; message = '找不到本機 Python 執行檔' } }
   }
-  $scriptPath = Join-Path $rootPath 'scripts\run-market-research-ai.py'
+  $scriptPath = Join-Path $rootPath $relativeScript
   if (-not (Test-Path -LiteralPath $scriptPath)) {
-    return [PSCustomObject]@{ exitCode = 1; payload = @{ ok = $false; error = 'runner_missing'; message = '找不到 scripts/run-market-research-ai.py' } }
+    return [PSCustomObject]@{ exitCode = 1; payload = @{ ok = $false; error = 'runner_missing'; message = "找不到 $relativeScript" } }
   }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $pyExe
@@ -3034,6 +3042,96 @@ while ($listener.IsListening) {
         } else {
           Send-Json $response $res.payload 400
         }
+      }
+    }
+    elseif ($localPath -eq '/api/model-builder/drafts' -and $method -eq 'GET') {
+      $res = Invoke-ModelBuilderRunner $root @('--mode', 'list-drafts')
+      Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 500 })
+    }
+    elseif ($localPath -eq '/api/model-builder/audit-cases' -and $method -eq 'GET') {
+      $res = Invoke-ModelBuilderRunner $root @('--mode', 'audit-cases')
+      Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 500 })
+    }
+    elseif ($localPath -eq '/api/model-builder/outline' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $company = if ($body -and $body.company) { ([string]$body.company).Trim() } else { '' }
+      $ticker = if ($body -and $body.ticker) { ([string]$body.ticker).Trim() } else { '' }
+      if (-not $company -and -not $ticker) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '請輸入公司名稱或股票代號' } 400
+      } else {
+        $runnerArgs = @('--mode', 'outline')
+        if ($company) { $runnerArgs += @('--company', $company) }
+        if ($ticker) { $runnerArgs += @('--ticker', $ticker) }
+        if ($body.cardId) { $runnerArgs += @('--card-id', ([string]$body.cardId).Trim()) }
+        if ($body.thesisId) { $runnerArgs += @('--thesis-id', ([string]$body.thesisId).Trim()) }
+        if ($body.primaryMethod) { $runnerArgs += @('--primary-method', ([string]$body.primaryMethod).Trim()) }
+        if ($body.secondaryMethod) { $runnerArgs += @('--secondary-method', ([string]$body.secondaryMethod).Trim()) }
+        if ($body.crossMethod) { $runnerArgs += @('--cross-method', ([string]$body.crossMethod).Trim()) }
+        if ($null -ne $body.marginOfSafety) { $runnerArgs += @('--mos', ([string]$body.marginOfSafety)) }
+        if ($body.currency) { $runnerArgs += @('--currency', ([string]$body.currency).Trim()) }
+        if ($body.exchange) { $runnerArgs += @('--exchange', ([string]$body.exchange).Trim()) }
+        $res = Invoke-ModelBuilderRunner $root $runnerArgs
+        Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/model-builder/run' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      if (-not $body -or -not (Test-IsJsonObject $body.outline)) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '必須先提供經人類核准的建模 outline' } 400
+      } else {
+        $tmpDir = Join-Path $root 'tmp'
+        if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null }
+        $tmpOutline = Join-Path $tmpDir ('mb-outline-' + [Guid]::NewGuid().ToString('N') + '.json')
+        try {
+          Write-Utf8Text $tmpOutline ($body.outline | ConvertTo-Json -Depth 10)
+          $runnerArgs = @('--mode', 'run', '--outline-file', $tmpOutline)
+          if ($body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+          $res = Invoke-ModelBuilderRunner $root $runnerArgs
+          $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+          Send-Json $response $res.payload $status
+        } finally {
+          if (Test-Path -LiteralPath $tmpOutline) { Remove-Item -LiteralPath $tmpOutline -Force -ErrorAction SilentlyContinue }
+        }
+      }
+    }
+    elseif ($localPath -eq '/api/model-builder/export-xlsx' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $draftId = if ($body -and $body.draftId) { ([string]$body.draftId).Trim() } else { '' }
+      if (-not $draftId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'draftId is required' } 400
+      } else {
+        $res = Invoke-ModelBuilderRunner $root @('--mode', 'export-xlsx', '--draft-id', $draftId)
+        Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/model-builder/download-xlsx' -and $method -eq 'GET') {
+      $draftId = [string]$request.QueryString['draftId']
+      if (-not $draftId -or $draftId -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$' -or $draftId.Contains('..')) {
+        Send-Json $response @{ ok = $false; error = 'invalid_draft_id'; message = 'Invalid draftId' } 400
+      } else {
+        $ddir = Join-Path $root ("research\_model_drafts\" + $draftId)
+        $xlsx = if (Test-Path -LiteralPath $ddir) { Get-ChildItem -LiteralPath $ddir -Filter '*.xlsx' | Select-Object -First 1 } else { $null }
+        if (-not $xlsx) {
+          Send-Json $response @{ ok = $false; error = 'not_found'; message = '尚未匯出 .xlsx 試算表，請先點擊匯出' } 404
+        } else {
+          $bytes = [System.IO.File]::ReadAllBytes($xlsx.FullName)
+          $response.StatusCode = 200
+          $response.ContentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          $response.Headers.Add('Content-Disposition', 'attachment; filename="' + $xlsx.Name + '"')
+          $response.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+      }
+    }
+    elseif ($localPath -eq '/api/model-builder/approve' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $draftId = if ($body -and $body.draftId) { ([string]$body.draftId).Trim() } else { '' }
+      if (-not $draftId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'draftId is required' } 400
+      } else {
+        $runnerArgs = @('--mode', 'approve', '--draft-id', $draftId)
+        if ($body.applyThesis -eq $true) { $runnerArgs += '--apply-thesis' }
+        $res = Invoke-ModelBuilderRunner $root $runnerArgs
+        Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
       }
     }
     elseif ($localPath -match '^/api/research/(.+)$' -and $method -eq 'POST') {

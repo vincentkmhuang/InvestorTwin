@@ -952,12 +952,26 @@ const WorkflowEngine = {
     };
   },
 
-  fairValueMethods: ['Forward PE', 'Historical PE', 'PB / ROE'],
+  fairValueMethods: [
+    'Forward PE',
+    'Historical PE',
+    'PB / ROE',
+    'DCF',
+    'EV/EBITDA',
+    'EV/Sales',
+    'Dividend Discount',
+    'NAV'
+  ],
 
   fairValueFormulas: {
     'Forward PE': 'forwardEPS × reasonablePE',
     'Historical PE': 'referenceEPS × historicalPEBear / historicalPEBase / historicalPEBull',
-    'PB / ROE': 'BVPS × reasonablePB'
+    'PB / ROE': 'BVPS × reasonablePB',
+    'DCF': '5Y FCF PV + Terminal Value PV (discountRate > terminalGrowthRate)',
+    'EV/EBITDA': '(EBITDA × reasonableEVEBITDA - netDebt) / sharesOutstanding',
+    'EV/Sales': '(revenue × reasonableEVSales - netDebt) / sharesOutstanding',
+    'Dividend Discount': 'DPS × (1 + dividendGrowthRate) / (requiredReturn - dividendGrowthRate)',
+    'NAV': '(assetValue - liabilities) / sharesOutstanding'
   },
 
   methodInputModels: {
@@ -1161,6 +1175,70 @@ const WorkflowEngine = {
         ),
         bull: null
       });
+    }
+    if (method === 'DCF') {
+      const fcf = this.methodInputNumber(methodInputs, method, 'freeCashFlow');
+      const g = this.methodInputNumber(methodInputs, method, 'growthRate');
+      const wacc = this.methodInputNumber(methodInputs, method, 'discountRate');
+      const tg = this.methodInputNumber(methodInputs, method, 'terminalGrowthRate');
+      const netDebt = this.methodInputNumber(methodInputs, method, 'netDebt') || 0;
+      const shares = this.methodInputNumber(methodInputs, method, 'sharesOutstanding');
+      const calcDcf = (fcf0, gr, dr, tgr) => {
+        if (fcf0 == null || gr == null || dr == null || tgr == null || dr <= tgr || dr <= 0) return null;
+        let pv = 0;
+        let curr = fcf0;
+        for (let yr = 1; yr <= 5; yr += 1) {
+          curr *= (1 + gr);
+          pv += curr / Math.pow(1 + dr, yr);
+        }
+        const tv = (curr * (1 + tgr)) / (dr - tgr);
+        const eq = pv + tv / Math.pow(1 + dr, 5) - netDebt;
+        if (shares != null) return shares > 0 ? Math.round((eq / shares) * 100) / 100 : null;
+        return Math.round(eq * 100) / 100;
+      };
+      return this.withFairValueAsOf({
+        bear: calcDcf(fcf, g != null ? g - 0.02 : null, wacc != null ? wacc + 0.01 : null, tg != null ? Math.max(0, tg - 0.005) : null),
+        base: calcDcf(fcf, g, wacc, tg),
+        bull: calcDcf(fcf, g != null ? g + 0.02 : null, (wacc != null && tg != null) ? Math.max(tg + 0.015, wacc - 0.01) : null, (wacc != null && tg != null) ? Math.min(wacc - 0.015, tg + 0.005) : null)
+      });
+    }
+    if (method === 'EV/EBITDA') {
+      const ebitda = this.methodInputNumber(methodInputs, method, 'EBITDA');
+      const mult = this.methodInputNumber(methodInputs, method, 'reasonableEVEBITDA');
+      const netDebt = this.methodInputNumber(methodInputs, method, 'netDebt') || 0;
+      const shares = this.methodInputNumber(methodInputs, method, 'sharesOutstanding');
+      const base = (ebitda != null && mult != null && shares != null && shares > 0)
+        ? Math.round(((ebitda * mult - netDebt) / shares) * 100) / 100
+        : null;
+      return this.withFairValueAsOf({ bear: null, base, bull: null });
+    }
+    if (method === 'EV/Sales') {
+      const rev = this.methodInputNumber(methodInputs, method, 'revenue');
+      const mult = this.methodInputNumber(methodInputs, method, 'reasonableEVSales');
+      const netDebt = this.methodInputNumber(methodInputs, method, 'netDebt') || 0;
+      const shares = this.methodInputNumber(methodInputs, method, 'sharesOutstanding');
+      const base = (rev != null && mult != null && shares != null && shares > 0)
+        ? Math.round(((rev * mult - netDebt) / shares) * 100) / 100
+        : null;
+      return this.withFairValueAsOf({ bear: null, base, bull: null });
+    }
+    if (method === 'Dividend Discount') {
+      const dps = this.methodInputNumber(methodInputs, method, 'DPS');
+      const g = this.methodInputNumber(methodInputs, method, 'dividendGrowthRate');
+      const ke = this.methodInputNumber(methodInputs, method, 'requiredReturn');
+      const base = (dps != null && g != null && ke != null && ke > g)
+        ? Math.round(((dps * (1 + g)) / (ke - g)) * 100) / 100
+        : null;
+      return this.withFairValueAsOf({ bear: null, base, bull: null });
+    }
+    if (method === 'NAV') {
+      const assets = this.methodInputNumber(methodInputs, method, 'assetValue');
+      const liab = this.methodInputNumber(methodInputs, method, 'liabilities') || 0;
+      const shares = this.methodInputNumber(methodInputs, method, 'sharesOutstanding');
+      const base = (assets != null && shares != null && shares > 0)
+        ? Math.round(((assets - liab) / shares) * 100) / 100
+        : null;
+      return this.withFairValueAsOf({ bear: null, base, bull: null });
     }
     return this.emptyMethodFairValue();
   },

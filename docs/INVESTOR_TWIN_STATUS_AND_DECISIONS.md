@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-05
-- **目前專案階段**：Phase 2 — Morning Brief 穩定運行中；Market Research 工作流（方案 C Phase A＋Phase B）已實作並驗證通過
+- **目前專案階段**：Phase 2 — Morning Brief 穩定運行中；Market Research（方案 C Phase A+B）與 Model Builder（方案 C Phase A+B，含動態 `.xlsx` 匯出）均已完成實戰驗證並上線
 
 ---
 
@@ -20,6 +20,7 @@
 | **D-006** | 2026-11-29 | AI 晨報實作方案 | 採用 **方案 A** — 每日 08:00 Windows 排程接入 Gemini API（啟用 Google Search Grounding），依 Rev A8 護欄生成並寫入 `data/morning-brief.json`；金鑰缺失或 API 異常時安全回退本機管線。 | 生效中 |
 | **D-007** | 2026-12-05 | GitHub 同步邊界與歷史歸檔 | 嚴格落實 Handbook 10.1／10.2（`Investment Data ≠ Code`）：GitHub 僅同步程式碼、介面、現行規格、Schema／合約與測試；個人研究卡片（`research/`）、個人投資追蹤／假設與每日執行期中間檔一律只留本機不推上 GitHub。散落歷史草稿統一歸檔至 `docs/Archive/`。 | 生效中 |
 | **D-008** | 2026-12-05 | Anthropic Market Researcher 整合方案（方案 C） | 採分階段漸進整合（方案 C）：Phase A 先於 `workflows/market-research/` 建立去券商化、對齊 Investor DNA 與四級證據分離的 `agents/` 與 4 個 `skills/*/SKILL.md` 規格書（捨棄 `pptx-author` 移入 Parking Lot）；維持 D-004 免費公開來源邊界與 D-007 隔離邊界（規格書入 GitHub 版控，研究草稿一律落於本機 `research/_drafts/`，經 Human Gate 核准才合併進 `research/<id>/`）。待實戰驗證品質穩定後，Phase B 再評估以同一套規格書掛接本機 Python／Gemini 管線與網頁按鈕。 | 生效中 |
+| **D-009** | 2026-12-05 | Anthropic Model Builder 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/model-builder/` 建立對齊 Investment Case 架構之 `valuation-orchestrator.md` 與 3 個核心技能（`financial-quality-bridge`、`multi-method-valuation`、`model-audit`），沿用既有 `dna-valuation-check`、捨棄 `lbo-model`（Parking Lot）；所有數學計算（8 種估值法、安全邊際、2D 敏感度、反推預期與模型稽核）強制由確定性腳本 `scripts/model-builder-engine.py` 執行（禁止 LLM 心算）；草稿落於本機 `research/_model_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）進行首次實戰驗證；Phase B 接軌網頁投資個案介面並保留「可選匯出本機 `.xlsx` 試算表」能力。 | 生效中 |
 
 ---
 
@@ -55,3 +56,8 @@
 - [x] **Phase A 規格書建立完成（2026-12-05）**：於 `workflows/market-research/` 建立 `README.md`、兩份 `agents/` 規格書（`research-orchestrator.md`、`card-synthesizer.md`）與四份改造後 `skills/*/SKILL.md`（`sector-value-chain`、`competitive-moat`、`dna-valuation-check`、`dna-candidate-filter`），並通過規格與憲法護欄測試 `tests/p2-112-market-research-workflow-specs.py`。
 - [x] **Phase A 首次實戰驗證與正式入庫（2026-12-05）**：以「AI 伺服器水冷（`ai-liquid-cooling`）」走完 Checkpoint 1 大綱核准 → 公開來源四技能蒐證 → `research/_drafts/ai-liquid-cooling-20261205/` 草稿包 → Checkpoint 2 人工拍板，正式建卡入庫 `research/ai-liquid-cooling/`、加入 `data/research-queue.json`、同步更新 `data/theses/ai-thermal.json`（`under_review/low` → `active/medium`、`linkedResearch` 掛接）並重建 `data/knowledge-index.json`（通過 `tests/015-thesis-layer.ps1` 全 10 項檢核）。
 - [x] **Phase B 本機 AI 管線與網頁 Human Gate 介面落地（2026-12-05）**：建立零外部套件相依的 `scripts/run-market-research-ai.py`（動態讀取同一套 `workflows/market-research/` Markdown 規格書，支援 `list-drafts` / `outline` / `run` / `approve`，內建缺金鑰安全回退碼 10、零報牌過濾與舊結論歷史保留），於 `serve.ps1` 掛接 `/api/market-research/*` 四個端點，並於研究卡頁面新增 `js/market-research-ui.js` 三步 Human Gate 操作介面；通過端到端測試 `tests/p2-113-market-research-phase-b.py`。
+
+### 階段四：Model Builder 估值建模與稽核整合（方案 C — 2026-12-05 完成 Phase A 實戰驗證與 Phase B 上線）
+- [x] **決策 D-009（2026-12-05）**：拍板採用方案 C，建立 `workflows/model-builder/`（保留 3 核心技能、沿用 `dna-valuation-check`、捨棄 `lbo-model`）、確定性計算與稽核引擎 `scripts/model-builder-engine.py`，Phase A 以雙鴻（3324）實戰驗證，Phase B 保留可選本機 `.xlsx` 匯出能力。
+- [x] **Phase A 規格書、確定性引擎與雙鴻（3324）實戰入庫（2026-12-05）**：建立 `workflows/model-builder/` 5 份規格書、`scripts/model-builder-engine.py`（全 8 種估值法、財務品質橋接、2D 敏感度矩陣、二分法反推 DCF 隱含成長率、10 條獨立 `model-audit` 規則），通過 `tests/p2-114-model-builder-phase-a.py`；以雙鴻（3324）走完 Checkpoint 1 → 公開財報查核 → 確定性引擎計算與稽核 → Checkpoint 2 拍板，正式入庫 `data/investment-cases.json`（`3324-ai-liquid-cooling`）並掛接 `data/theses/ai-thermal.json`（`linkedDecision`）。
+- [x] **Phase B 管線、動態公式 `.xlsx` 匯出器與網頁介面落地（2026-12-05）**：建立零外部套件相依的 `scripts/export-valuation-xlsx.py`（純 OOXML 4 工作表＋藍字輸入／黑字動態公式）與 `scripts/run-model-builder-ai.py`（支援 `list-drafts` / `audit-cases` / `outline` / `run` / `export-xlsx` / `approve`，CRITICAL 稽核錯誤強制阻擋入庫），升級 `js/workflow-engine.js` 補齊全部 8 種估值法計算，於 `serve.ps1` 掛接 `/api/model-builder/*` 端點與 `.xlsx` 下載，並於投資個案頁面新增 `js/model-builder-ui.js`；通過 `tests/p2-115-model-builder-phase-b.py` 與既有回歸測試。

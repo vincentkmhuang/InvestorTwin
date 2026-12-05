@@ -50,6 +50,18 @@ async function init() {
       }
     });
   }
+  if (typeof ModelBuilderUI !== 'undefined') {
+    await ModelBuilderUI.init({
+      cardIds: explorerCardIds,
+      onApproved: async (caseId) => {
+        await DataEngine.init();
+        renderCaseList();
+        if (caseId) {
+          await openInvestmentCase(caseId);
+        }
+      }
+    });
+  }
   applyingHistory = true;
   try {
     await restoreViewFromHash();

@@ -276,6 +276,7 @@ li{cursor:pointer;margin:6px 0}
   }
   #cards > .box,
   #cases > .box { margin-bottom: 0; min-width: 0; }
-  #cards > #marketResearchWorkflowBox { grid-column: 1 / -1; }
+  #cards > #marketResearchWorkflowBox,
+  #cases > #modelBuilderWorkflowBox { grid-column: 1 / -1; }
   .explorer-grid { grid-template-columns: 120px minmax(0, 1fr); }
 }
