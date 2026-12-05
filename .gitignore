@@ -1,21 +1,51 @@
-# News Collect Foundation - runtime state only (not product schema/contracts).
-# Do not ignore formal investment data under data/evidence, research/, handoff, etc.
+# Investor Twin — Git Ignore Rules
+# Local-first data ownership: Investment Data != Code (Handbook V2.0 Ch. 10).
+# Personal research cards, theses, watchlists, and daily runtime outputs stay local-only.
 
-# Collect-layer seen fingerprint (url / guid) - local runtime
+# Local-only API keys (never commit)
+.env
+.env.local
+
+# Temporary files, caches & ad-hoc diff reports
+tmp/
+**/__pycache__/
+*.pyc
+diff_report_*.md
+
+# News collect runtime state (keep schema/contracts/examples/sources.json)
 data/news/seen.json
-
-# URL history index - local runtime
 data/news/history/by-url/index.json
-
-# Live collect runs (raw RSS + normalized News Objects)
 data/news/runs/run-*/
-
-# Pipeline-layer urls already sent to integrate (local runtime)
 data/news/pipeline-seen.json
 data/news/bootstrap-state.json
 
 # Future Event Discovery calendar runtime (keep schema/contracts)
 data/events/calendar/*.json
+data/events/calendar/by-id/
 !data/events/calendar/*.contract.json
 !data/events/calendar/index.example.json
 !data/events/calendar/schemaVersion.json
+
+# Daily evidence & morning brief runtime outputs (keep schema/contracts)
+data/evidence/runs/
+data/evidence/history/
+data/morning-brief.json
+data/morning-brief.backup.json
+data/morning-brief-update-status.json
+data/morning-brief/latest.json
+data/research-candidates-handoff.json
+
+# Personal investment data & research cards (local-only per Handbook 10.1 / 10.2)
+research/
+data/investor-watch.json
+data/investment-checks.json
+data/investment-cases.json
+data/investment-thesis.json
+data/meaning-gate-state.json
+data/research-queue.json
+data/research.json
+data/knowledge-index.json
+data/candidate-gate.json
+data/opportunity-radar.json
+data/theses/*.json
+!data/theses/schema.json

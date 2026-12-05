@@ -1,0 +1,50 @@
+# Investor Twin — 現況與已拍板決策總帳（Single Source of Truth）
+
+> **治理位階**：本文件從屬於 [Investor Twin Handbook V2.0](Investor%20Twin%20Handbook%20V2.0.md)，作為跨對話的**唯一現況總帳**。
+> 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
+
+- **最後更新**：2026-12-05
+- **目前專案階段**：Phase 2 — Morning Brief 穩定性修復與品質升級
+
+---
+
+## 一、已拍板決策總表（Confirmed Decisions — 不重複討論）
+
+| 編號 | 日期 | 決策主題 | 已確認內容 | 狀態 |
+|---|---|---|---|---|
+| **D-001** | 2026-11-29 | 合作守則 | (1) 技術全權由 AI 負責，溝通以邏輯與決策為主；(2) AI 直接端到端實作並驗證，不再由使用者轉貼 Prompt／截圖；(3) 維護本文件與 `GEMINI.md` 作為單一依據，禁止兜圈子。 | 生效中 |
+| **D-002** | 2026-11-29 | Morning Brief 品質基準 | 以使用者的 **每日財經新聞統整指令（Rev A8）** 為體驗與品質標準：六大章節（市場核心摘要、10 項市場資訊表含 `[UNSOURCED]` 護欄、五維度總經＋因果傳導＋我的判讀、台灣前五大新聞、全球前五大新聞、未來一週事件＋🔴🟡🟢 風險燈號）。 | 生效中 |
+| **D-003** | 2026-11-29 | Morning Brief 資料留存原則 | Morning Brief 階段**不要求**將大量原始新聞檔留存在 Local Server；僅保留結構化晨報供介面顯示。真正轉入 Research Queue / Research Card / Decision 的證據與結論，才永久沉澱至 Local-first 知識庫。 | 生效中 |
+| **D-004** | 2026-11-29 | 新聞來源策略（遵循 Handbook 10.5） | 個人投資者定位，先「**從現有合法來源加強過濾**」開始，暫不擴張付費來源。 | 生效中 |
+| **D-005** | 2026-11-29 | AI 語意層授權 | 同意在新聞分類、重要度評分、財經意義摘要、以及對應 Research Cards / Investor DNA 環節導入 AI 模型，取代容易誤判的純關鍵字模板。 | 已核准（階段二已上線） |
+| **D-006** | 2026-11-29 | AI 晨報實作方案 | 採用 **方案 A** — 每日 08:00 Windows 排程接入 Gemini API（啟用 Google Search Grounding），依 Rev A8 護欄生成並寫入 `data/morning-brief.json`；金鑰缺失或 API 異常時安全回退本機管線。 | 生效中 |
+| **D-007** | 2026-12-05 | GitHub 同步邊界與歷史歸檔 | 嚴格落實 Handbook 10.1／10.2（`Investment Data ≠ Code`）：GitHub 僅同步程式碼、介面、現行規格、Schema／合約與測試；個人研究卡片（`research/`）、個人投資追蹤／假設與每日執行期中間檔一律只留本機不推上 GitHub。散落歷史草稿統一歸檔至 `docs/Archive/`。 | 生效中 |
+
+---
+
+## 二、既有資產快照
+
+- **核心研究卡片（`research/`）**：`cpo`、`fau`、`glass-bridge`、`hbm`
+- **既有合法來源（`data/news/sources.json`）**：10 個固定官方／公開來源（CNA 財經、金管會、證交所 OpenAPI、MOPS 重訊、Fed、NVIDIA、BLS CPI/EmpSit、EIA Today/Press）＋ `web-discovery-daily`（Bing News RSS，不存全文）。
+- **核心管線**：`scripts/update-morning-brief.ps1` → `collect-evidence.py` → `collect-news.py` → `integrate-news-event-evaluation.py` → `generate-morning-brief.py` → `data/morning-brief.json`。
+
+---
+
+## 三、階段進度追蹤
+
+### 階段一：立刻止血＋既有來源過濾強化（已完成並驗證 — 2026-11-29）
+- [x] 建立 `GEMINI.md` 工作區常駐規則與本現況總帳
+- [x] 修正 `integrate` 因外部新聞標題含 `buy`/`sell`/分析師字眼導致整條每日管線崩潰（`exitCode: 2`）的問題：於 `collect-news.py` 加入單篇隔離機制，並於 `collect-web-discovery.py` 加強報牌／農場文攔截
+- [x] 強化現有來源雜訊過濾：修正 `short sales`／`sell-off`／`buyback`／`買回庫藏股`／`禁空令` 誤判；將聯準會非貨幣政策行政公告（大學生比賽、個別前員工裁罰等）降權為 `Other (1★)`，避免污染全球前五大
+- [x] 強化 `collect-evidence.py` 網路請求自動重試（最多 3 次、退避等待），降低 FRED／Stooq／TWSE 單次逾時導致市場溫度變 `UNKNOWN` 的機率
+- [x] 完成既有回歸測試與今日（2026-11-29）真實新聞批次端到端驗證（79 則全數順利通過 `integrate`，產生 58 筆評估、3 則報牌文於 Discovery 階段攔截、台股禁空令真實新聞完整保留）
+
+### 階段二：導入 AI 語意層，對齊 Rev A8 標準（方案 A 已實作與離線驗證完成 — 2026-11-29，待填入 Gemini API Key 啟用即時連線）
+- [x] **決策 D-006（2026-11-29）**：確認採用 **方案 A** — 現有 08:00 Windows 排程接入 Gemini API（預設 `gemini-2.5-flash`，啟用 Google Search Grounding），先經既有來源過濾，再依 Rev A8 護欄與六大步驟生成並直接寫入 `data/morning-brief.json`；未設金鑰或 API 異常時自動安全退回本機既有管線。
+- [x] 建立 `scripts/generate-morning-brief-ai.py`（零外部套件相依，採兩段式呼叫：第一段即時搜尋＋查核，第二段嚴格 JSON 抽取；內建 `[UNSOURCED]` 護欄、不報牌安全過濾、自動對照 4 張研究卡 `cpo`/`fau`/`glass-bridge`/`hbm` 與 `investor-watch.json`）
+- [x] 升級 Morning Brief 網頁介面（`index.html`、`js/data-engine.js`、`style.css`）：完整支援 Rev A8 標章、10 項市場表（含 `[UNSOURCED]` 高亮）、五維度總經條列、【因果傳導速覽】、【我的判讀】、台灣／全球前五大（附研究卡直達按鈕）、未來一週 🔴🟡🟢 風險燈號與觀察提醒（100% 向下相容舊版 `revA2`）
+- [x] 接線至每日排程 `scripts/update-morning-brief.ps1`，並新增本機設定與單次測試工具 `scripts/set-gemini-key.ps1`、`scripts/run-morning-brief-ai.ps1`；於 `.gitignore` 加入 `.env` / `.env.local` 防止金鑰外洩
+- [x] 完成離線端到端驗證（缺金鑰安全回退碼 10、完整 Rev A8 結構／`[UNSOURCED]`／研究卡驗證／不報牌過濾／風險燈號全數通過、PowerShell 語法零錯誤）
+- [x] **首次即時連線驗證通過（2026-11-29）**：採用 `gemini-3.8-flash`（Google 已對新金鑰淘汰 `gemini-2.5-flash`），成功產出完整今日 Rev A8 晨報（10 項市場表全數補齊無空白、五維度總經＋因果鏈＋我的判讀、台股前五大、全球前五大、未來一週 🔴🟡 風險燈號，並自動對應研究卡）
+- [x] **網頁渲染修復與內容護欄升級（2026-12-01 → 2026-12-05 瀏覽器實測通過）**：修復 `js/data-engine.js` 呼叫 `renderRevA2` 傳錯參數導致 Rev A8 六大區塊空白的錯誤、在 Rev A8 模式隱藏冗餘舊卡片與 `UNKNOWN` 雜訊、收緊 `generate-morning-brief-ai.py` 時效性／未來事件日期過濾／Investor Watch 未證實疑問隔離護欄；實際於瀏覽器驗證 `http://localhost:8765/` 零 JS 錯誤、六大區塊與 10 項市場表全數正常顯示，且每日 08:00 排程已連續穩定自動產出至 `2026-12-05`。
+- [x] **專案差異整理與 GitHub 同步治理（2026-12-05）**：清空 `tmp/` 測試暫存、將 39 份歷史草稿（`P0-*`、`GATE-07`、舊版 `.docx`）歸檔至 `docs/Archive/`、更新 `.gitignore` 將個人研究卡片／投資追蹤與每日執行期檔案改為僅留本機（本機資料完整無損），並完成分批提交與 GitHub 同步。
