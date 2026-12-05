@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-071 Path B Corroborated Preservation — Discovery-only BOJ survives Fixed+Discovery handoff",
+  "pathB": {
+    "label": "same BOJ rate-decision, 2 independent Discovery publishers, no official; Fixed Fed present",
+    "discovery": [
+      {
+        "id": "https://www.reuters.com/world/p2071-boj-hike",
+        "source": "Reuters",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+        "publishedTime": "2026-09-18T08:00:00Z",
+        "url": "https://www.reuters.com/world/p2071-boj-hike",
+        "summary": "The Bank of Japan raised its policy rate, signaling further hikes if inflation stays high."
+      },
+      {
+        "id": "https://www.bloomberg.com/news/p2071-boj-hike",
+        "source": "Bloomberg",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "BOJ lifts policy rate to 31-year high on inflation warning",
+        "publishedTime": "2026-09-18T08:20:00Z",
+        "url": "https://www.bloomberg.com/news/p2071-boj-hike",
+        "summary": "Japan's central bank raised the interest rate as inflation risks persist."
+      }
+    ],
+    "fixed": [
+      {
+        "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2071-fomc.htm",
+        "source": "Board of Governors of the Federal Reserve System",
+        "sourceId": "fed-press-rss",
+        "title": "Federal Reserve issues FOMC statement on interest rate decision",
+        "publishedTime": "2026-09-18T18:00:00Z",
+        "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2071-fomc.htm",
+        "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+      },
+      {
+        "id": "https://www.cna.com.tw/news/p2071-cna-filler",
+        "source": "CNA Finance RSS",
+        "sourceId": "cna-finance-rss",
+        "title": "亞股收盤多收高 市場關注美最新經濟數據",
+        "publishedTime": "2026-09-18T10:00:00Z",
+        "url": "https://www.cna.com.tw/news/p2071-cna-filler",
+        "summary": "亞洲股市收盤多數上漲，投資人關注後續美國經濟數據。"
+      }
+    ]
+  },
+  "safety": {
+    "singleSourceDiscovery": [
+      {
+        "id": "https://alpha.test/p2071/boj-single",
+        "source": "Alpha Desk",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+        "publishedTime": "2026-09-18T08:00:00Z",
+        "url": "https://alpha.test/p2071/boj-single",
+        "summary": "The Bank of Japan raised its policy rate by 25 basis points to 1.25%."
+      },
+      {
+        "id": "https://alpha.test/p2071/filler",
+        "source": "Alpha Desk",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "Local festival draws crowds in downtown market square",
+        "publishedTime": "2026-09-18T09:00:00Z",
+        "url": "https://alpha.test/p2071/filler",
+        "summary": "A city festival attracts visitors this weekend."
+      }
+    ],
+    "fedVsBoj": [
+      {
+        "id": "https://www.federalreserve.gov/p2071/fed-rate",
+        "source": "Federal Reserve",
+        "sourceId": "fed-press-rss",
+        "title": "Federal Reserve issues FOMC statement on interest rate decision",
+        "publishedTime": "2026-09-18T18:00:00Z",
+        "url": "https://www.federalreserve.gov/p2071/fed-rate",
+        "summary": "FOMC interest rate decision and federal funds target range update."
+      },
+      {
+        "id": "https://english.news.cn/p2071/boj-rate",
+        "source": "Xinhua",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "Japan's central bank lifts policy rate to 31-year high, signals more hikes",
+        "publishedTime": "2026-09-18T08:00:00Z",
+        "url": "https://english.news.cn/p2071/boj-rate",
+        "summary": "The Bank of Japan (BOJ) raised its key interest rate by 0.25 percentage points to 1.25 percent."
+      }
+    ],
+    "bojVsMops": [
+      {
+        "id": "https://www.reuters.com/world/p2071-boj-vs-mops",
+        "source": "Reuters",
+        "sourceId": "web-discovery-daily",
+        "provenance": "discovery",
+        "factConfidence": "unverified",
+        "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+        "publishedTime": "2026-09-18T08:00:00Z",
+        "url": "https://www.reuters.com/world/p2071-boj-vs-mops",
+        "summary": "The Bank of Japan raised its policy rate."
+      },
+      {
+        "id": "https://mops.twse.com.tw/material/otc/3284/p2071/rou",
+        "source": "MOPS 重大訊息 OpenAPI",
+        "sourceId": "mops-material-openapi",
+        "title": "代孫公司三嘉地產株式會社公告向關係人取得使用權資產",
+        "publishedTime": "2026-09-18T08:00:00Z",
+        "url": "https://mops.twse.com.tw/material/otc/3284/p2071/rou",
+        "subject": "[上櫃] [3284] [太普高]",
+        "summary": "向關係人取得使用權資產。會計師開業證書字號：金管會證字第7171號。"
+      }
+    ]
+  }
+}

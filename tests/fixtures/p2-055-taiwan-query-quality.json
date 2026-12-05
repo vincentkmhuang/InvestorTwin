@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-055 controlled Taiwan Discovery fixtures — institutional/exports/earnings/regulation",
+  "queries": [
+    {"queryId": "taiwan_institutional_flows__this_week", "topicId": "taiwan_institutional_flows", "timeWindow": "this week", "q": "Taiwan foreign investors net buy sell this week"},
+    {"queryId": "taiwan_exports_economy__this_week", "topicId": "taiwan_exports_economy", "timeWindow": "this week", "q": "Taiwan export orders this week"},
+    {"queryId": "taiwan_earnings__this_week", "topicId": "taiwan_earnings", "timeWindow": "this week", "q": "Taiwan monthly revenue guidance earnings this week"},
+    {"queryId": "taiwan_regulation_policy__this_week", "topicId": "taiwan_regulation_policy", "timeWindow": "this week", "q": "FSC Taiwan financial regulator this week"}
+  ],
+  "results": [
+    {
+      "queryId": "taiwan_institutional_flows__this_week",
+      "topicId": "taiwan_institutional_flows",
+      "timeWindow": "this week",
+      "title": "Foreign Investors Trim Taiwan Stocks for Second Straight Week",
+      "url": "https://www.tw-flow.test/p2055/foreign-investors-trim",
+      "source": "TW Flow Desk",
+      "publishedTime": "2026-09-18T08:00:00Z",
+      "snippet": "Foreign investors and institutional flows showed net selling in Taiwan equities; 外資 and 三大法人 watched."
+    },
+    {
+      "queryId": "taiwan_exports_economy__this_week",
+      "topicId": "taiwan_exports_economy",
+      "timeWindow": "this week",
+      "title": "Taiwan export growth hits record on AI product demand",
+      "url": "https://www.tw-macro.test/p2055/export-growth",
+      "source": "TW Macro Desk",
+      "publishedTime": "2026-09-17T06:00:00Z",
+      "snippet": "Taiwan exports and export orders rose; trade and GDP outlook improved on AI demand."
+    },
+    {
+      "queryId": "taiwan_earnings__this_week",
+      "topicId": "taiwan_earnings",
+      "timeWindow": "this week",
+      "title": "Taiwan tech earnings season: revenue and guidance in focus",
+      "url": "https://www.tw-earn.test/p2055/tech-earnings",
+      "source": "TW Earnings Desk",
+      "publishedTime": "2026-09-16T10:00:00Z",
+      "snippet": "Listed Taiwan tech companies report earnings, profit, financial results and guidance ahead of 法說會."
+    },
+    {
+      "queryId": "taiwan_regulation_policy__this_week",
+      "topicId": "taiwan_regulation_policy",
+      "timeWindow": "this week",
+      "title": "FSC reviews capital market policy with TWSE",
+      "url": "https://www.tw-policy.test/p2055/fsc-twse",
+      "source": "TW Policy Desk",
+      "publishedTime": "2026-09-15T09:00:00Z",
+      "snippet": "Taiwan Financial Supervisory Commission and TWSE discuss financial regulation and 金管會 capital market policy."
+    },
+    {
+      "queryId": "taiwan_earnings__this_week",
+      "topicId": "taiwan_earnings",
+      "timeWindow": "this week",
+      "title": "Taiwan tech earnings season: revenue and guidance in focus",
+      "url": "https://www.tw-earn.test/p2055/tech-earnings-dup",
+      "source": "Other Desk",
+      "publishedTime": "2026-09-16T11:00:00Z",
+      "snippet": "Duplicate title fingerprint should dedup."
+    },
+    {
+      "queryId": "geopolitics__this_week",
+      "topicId": "geopolitics",
+      "timeWindow": "this week",
+      "title": "Celebrity dating tips for autumn evenings",
+      "url": "https://www.lifestyle-site.test/p2055/dating",
+      "source": "Lifestyle",
+      "publishedTime": "2026-09-18T01:00:00Z",
+      "snippet": "Low-value non-financial content must still be filtered."
+    }
+  ]
+}

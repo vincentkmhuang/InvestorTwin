@@ -278,7 +278,12 @@ try:
         gold.get("value") == "UNKNOWN"
         and us2y.get("value") == "UNKNOWN"
         and gold.get("asOf") == "UNKNOWN"
-        and "changeDoD" not in json.dumps(temp),
+        and us2y.get("asOf") == "UNKNOWN"
+        and gold.get("changeDoD") == "UNKNOWN"
+        and us2y.get("changeDoD") == "UNKNOWN"
+        and gold.get("changeDoDPercent") == "UNKNOWN"
+        and us2y.get("changeDoDPercent") == "UNKNOWN"
+        and "source=" not in json.dumps(temp),
         str({"Gold": gold, "US2Y": us2y, "note": note}),
     )
     scan = "\n".join([exec_no, note, "\n".join(today_titles)])

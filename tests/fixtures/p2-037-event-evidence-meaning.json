@@ -1,0 +1,84 @@
+{
+  "news": [
+    {
+      "id": "https://example.test/p2-037/cooling",
+      "source": "CNA Finance RSS",
+      "title": "輝達與ASIC雙引擎推動 奇鋐雙鴻年底再拉新成長曲線",
+      "url": "https://example.test/p2-037/cooling",
+      "publishedTime": "2026-09-12T00:30:01Z",
+      "summary": "報導提及 NVIDIA、ASIC、AI Server 與台灣散熱供應鏈。",
+      "subject": "NVIDIA / ASIC / AI Server / Taiwan Cooling",
+      "eventRef": "evt:ai-server/p2-037-cooling"
+    },
+    {
+      "id": "https://example.test/p2-037/acceptance",
+      "source": "Acceptance Fixture",
+      "title": "fixture",
+      "url": "https://example.test/p2-037/acceptance",
+      "publishedTime": "2026-09-03T00:00:00Z",
+      "summary": "fixture",
+      "subject": "fixture",
+      "eventRef": "evt:other/fixture/old"
+    }
+  ],
+  "events": [
+    {
+      "eventId": "evt:ai-server/p2-037-cooling",
+      "what": "reportage",
+      "when": "2026-09-12",
+      "subject": "NVIDIA / ASIC / AI Server / Taiwan Cooling",
+      "eventType": "AI / Server",
+      "newsRefs": ["https://example.test/p2-037/cooling"],
+      "whatChanged": {
+        "summary": "報導提及 NVIDIA／ASIC／AI Server／台灣散熱供應鏈",
+        "FACT": [{"claim": "新聞提及：NVIDIA／ASIC／Taiwan cooling"}],
+        "UNKNOWN": [{"claim": "目前尚無營收／訂單資料確認實際需求增幅"}]
+      }
+    },
+    {
+      "eventId": "evt:other/fixture/old",
+      "what": "fixture",
+      "when": "2026-09-03",
+      "subject": "fixture",
+      "eventType": "Other",
+      "newsRefs": ["https://example.test/p2-037/acceptance"],
+      "whatChanged": {"summary": "fixture"}
+    }
+  ],
+  "links": [],
+  "evaluations": [
+    {
+      "eventRef": "evt:ai-server/p2-037-cooling",
+      "importance": 4,
+      "relevance": "High",
+      "relevanceBasis": "與 NVIDIA、AI Infrastructure 及台灣供應鏈研究高度相關",
+      "impact": {
+        "target": "NVIDIA / ASIC / AI Server / Taiwan Cooling",
+        "direction": "Unclear",
+        "strength": "Medium",
+        "evidenceStatus": {
+          "FACT": [{"claim": "新聞提及：NVIDIA／ASIC／Taiwan cooling", "source": "CNA Finance RSS"}],
+          "UNKNOWN": [{"claim": "目前尚無營收／訂單資料確認實際需求增幅"}]
+        }
+      },
+      "whatChanged": {
+        "summary": "報導提及 NVIDIA／ASIC／AI Server／台灣散熱供應鏈",
+        "UNKNOWN": [{"claim": "目前尚無營收／訂單資料確認實際需求增幅"}]
+      },
+      "researchCandidate": {"eligible": false, "reason": "test"}
+    },
+    {
+      "eventRef": "evt:other/fixture/old",
+      "importance": 5,
+      "relevance": "High",
+      "relevanceBasis": "fixture",
+      "impact": {
+        "target": "fixture",
+        "direction": "Mixed",
+        "strength": "High",
+        "evidenceStatus": {"FACT": [{"claim": "fixture", "source": "Acceptance Fixture"}]}
+      }
+    }
+  ],
+  "researchCandidates": []
+}

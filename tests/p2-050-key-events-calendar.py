@@ -297,32 +297,11 @@ finally:
 record("PROD-brief-untouched-during-unit", hash_before == file_hash(PROD_BRIEF))
 
 
-def run_py(rel):
-    env = dict(os.environ)
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
-    proc = subprocess.run(
-        [sys.executable, "-X", "utf8", os.path.join(ROOT, rel)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-    )
-    return proc
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from regression_verdict import RegressionLedger  # noqa: E402
 
-
-def is_live_fed_rss_flake(text):
-    blob = str(text or "")
-    if "press_all.xml" in blob and ("404" in blob or "Not Found" in blob):
-        return True
-    if "T10b-live-recollect-skip" in blob and "federalreserve.gov" in blob:
-        return True
-    return False
-
-
-# Regressions required by ticket
+# Regressions required by ticket. Live Fed RSS outage: retry once, then env-only waiver contract.
+regressions = RegressionLedger(record)
 for rel, label in (
     ("tests/p2-049-future-event-discovery.py", "P2-049"),
     ("tests/p2-048-discovery-ni-safe-integration.py", "P2-048"),
@@ -332,29 +311,12 @@ for rel, label in (
     ("tests/p2-041-executive-selection.py", "P2-041"),
     ("tests/p2-040-reader-first.py", "P2-040"),
 ):
-    proc = run_py(rel)
-    ok = proc.returncode == 0
-    detail = ""
-    if not ok:
-        detail = ((proc.stdout or "") + "\n" + (proc.stderr or ""))[-800:]
-        # Live Fed RSS flake nested in older regressions — retry then waive (env-only).
-        if is_live_fed_rss_flake(detail):
-            proc = run_py(rel)
-            ok = proc.returncode == 0
-            if not ok:
-                detail = ((proc.stdout or "") + "\n" + (proc.stderr or ""))[-800:]
-                if is_live_fed_rss_flake(detail):
-                    print("WARN REG-" + label + " waived live Fed RSS flake")
-                    ok = True
-                    detail = "waived-live-fed-rss-flake"
-                else:
-                    pass
-            else:
-                detail = ""
-    record("REG-" + label, ok, detail)
+    regressions.check("REG-" + label, rel, waive_live_fed=True, retry_live_fed=True)
 
+regressions.summary()
 if fails:
     sys.stderr.write("FAIL " + "; ".join(fails) + "\n")
     raise SystemExit(1)
+regressions.exit_if_incomplete("P2-050 KEY EVENTS CALENDAR INTEGRATION")
 print("P2-050 KEY EVENTS CALENDAR INTEGRATION OK")
 raise SystemExit(0)

@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-064 Market region classification audit fixtures",
+  "packets": {
+    "boj": {
+      "event": {
+        "eventId": "evt:macro-rates/boj/other/rate-decision-japancentral",
+        "subject": "BOJ",
+        "eventType": "Macro / Rates",
+        "what": "rate-decision"
+      },
+      "source": "Xinhua",
+      "news": [
+        {
+          "title": "Japan's central bank lifts policy rate to 31-year high",
+          "summary": "The Bank of Japan raised its key interest rate to 1.25%.",
+          "url": "https://english.news.cn/p2064/boj",
+          "source": "Xinhua"
+        },
+        {
+          "title": "Fed Rate Decision Settles Uncertainty as Taiwan Stocks Surge Over 1,000 Points",
+          "summary": "Taiwan shares jumped after the Fed decision.",
+          "url": "https://finance.biggo.com/news/p2064-tw-react",
+          "source": "BigGo"
+        }
+      ],
+      "expectRegion": "global"
+    },
+    "fed": {
+      "event": {
+        "eventId": "evt:macro-rates/federal-reserve/other/rate-decision-issuesfomc",
+        "subject": "Federal Reserve",
+        "eventType": "Macro / Rates",
+        "what": "rate-decision"
+      },
+      "source": "Federal Reserve",
+      "news": [
+        {
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "summary": "FOMC decided on the federal funds target range.",
+          "url": "https://www.federalreserve.gov/p2064/fomc",
+          "source": "Federal Reserve"
+        }
+      ],
+      "expectRegion": "global"
+    },
+    "ecb": {
+      "event": {
+        "eventId": "evt:macro-rates/ecb/other/rate-decision-ecb",
+        "subject": "ECB",
+        "eventType": "Macro / Rates",
+        "what": "rate-decision"
+      },
+      "source": "Reuters",
+      "news": [
+        {
+          "title": "ECB holds interest rates steady amid inflation watch",
+          "summary": "The European Central Bank left rates unchanged.",
+          "url": "https://www.reuters.com/p2064/ecb",
+          "source": "Reuters"
+        }
+      ],
+      "expectRegion": "global"
+    },
+    "taiex": {
+      "event": {
+        "eventId": "evt:other/unknown/other/claim-taiex-close",
+        "subject": "UNKNOWN",
+        "eventType": "Other",
+        "what": "other"
+      },
+      "source": "CNA",
+      "news": [
+        {
+          "title": "台股收盤上漲逾百點 站上萬七",
+          "summary": "台北股市今日收盤上漲，台股加權指數表現強勁。",
+          "url": "https://www.cna.com.tw/p2064/taiex",
+          "source": "CNA"
+        }
+      ],
+      "expectRegion": "taiwan"
+    },
+    "tw_foreign_flow": {
+      "event": {
+        "eventId": "evt:other/unknown/other/claim-foreign-flow",
+        "subject": "UNKNOWN",
+        "eventType": "Other",
+        "what": "other"
+      },
+      "source": "TWSE",
+      "news": [
+        {
+          "title": "三大法人買賣超：外資連續買超台股",
+          "summary": "證交所資料顯示外資今日買超，三大法人同步偏多。",
+          "url": "https://openapi.twse.com.tw/p2064/flow",
+          "source": "TWSE"
+        }
+      ],
+      "expectRegion": "taiwan"
+    },
+    "tw_semi": {
+      "event": {
+        "eventId": "evt:ai-server/tsmc/other/claim-tsmc-ai",
+        "subject": "TSMC",
+        "eventType": "AI / Server",
+        "what": "other"
+      },
+      "source": "CNA",
+      "news": [
+        {
+          "title": "台積電先進製程帶動台灣 AI 供應鏈",
+          "summary": "台積電與台灣半導體供應鏈受惠 AI 伺服器需求。",
+          "url": "https://www.cna.com.tw/p2064/tsmc",
+          "source": "CNA"
+        }
+      ],
+      "expectRegion": "taiwan"
+    },
+    "boj_with_tw_impact": {
+      "event": {
+        "eventId": "evt:macro-rates/boj/other/rate-decision-bankjapan",
+        "subject": "BOJ",
+        "eventType": "Macro / Rates",
+        "what": "rate-decision"
+      },
+      "source": "Reuters",
+      "news": [
+        {
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "summary": "The Bank of Japan raised its policy rate.",
+          "url": "https://www.reuters.com/p2064/boj",
+          "source": "Reuters"
+        },
+        {
+          "title": "Taiwan market reacts as BOJ hike lifts Asia risk appetite",
+          "summary": "Taiwan stocks rose after the BOJ decision.",
+          "url": "https://example.test/p2064/tw-react-boj",
+          "source": "Desk"
+        }
+      ],
+      "expectRegion": "global"
+    },
+    "global_with_casual_taiwan": {
+      "event": {
+        "eventId": "evt:macro-rates/federal-reserve/other/rate-decision-fed",
+        "subject": "Federal Reserve",
+        "eventType": "Macro / Rates",
+        "what": "rate-decision"
+      },
+      "source": "Reuters",
+      "news": [
+        {
+          "title": "Fed holds rates; analysts mention Taiwan exporters in passing",
+          "summary": "A brief Taiwan mention does not redefine the Fed event.",
+          "url": "https://www.reuters.com/p2064/fed-tw-mention",
+          "source": "Reuters"
+        }
+      ],
+      "expectRegion": "global"
+    }
+  }
+}

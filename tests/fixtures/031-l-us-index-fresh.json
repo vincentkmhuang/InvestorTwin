@@ -1,0 +1,53 @@
+{
+  "sprint": "031-l",
+  "layer": "evidence",
+  "capturedAt": "2026-08-25T18:00:00Z",
+  "expectedAsOf": "2026-08-25",
+  "note": "All four US indices have a same-day observation. Fixture values only; not production closes.",
+  "raw": [
+    {
+      "sourceId": "us-index-nasdaq",
+      "status": "ok",
+      "payload": {
+        "provider": "stooq",
+        "observations": [
+          { "date": "2026-08-24", "value": 17700.10 },
+          { "date": "2026-08-25", "value": 17810.25 }
+        ]
+      }
+    },
+    {
+      "sourceId": "us-index-spx",
+      "status": "ok",
+      "payload": {
+        "provider": "stooq",
+        "observations": [
+          { "date": "2026-08-24", "value": 5620.40 },
+          { "date": "2026-08-25", "value": 5644.80 }
+        ]
+      }
+    },
+    {
+      "sourceId": "us-index-dji",
+      "status": "ok",
+      "payload": {
+        "provider": "fred",
+        "observations": [
+          { "date": "2026-08-24", "value": 41200.00 },
+          { "date": "2026-08-25", "value": 41355.50 }
+        ]
+      }
+    },
+    {
+      "sourceId": "us-index-sox",
+      "status": "ok",
+      "payload": {
+        "provider": "fred",
+        "observations": [
+          { "date": "2026-08-24", "value": 5100.00 },
+          { "date": "2026-08-25", "value": 5164.75 }
+        ]
+      }
+    }
+  ]
+}

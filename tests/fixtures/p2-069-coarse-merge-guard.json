@@ -1,0 +1,317 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-069 Discovery→Fixed Coarse-Merge Guard fixtures",
+  "pairs": {
+    "A_africa_kenya_cb": {
+      "label": "A",
+      "news": [
+        {
+          "id": "https://africa.test/p2069/cbn-rate-cuts",
+          "source": "The Punch",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BofA expects CBN to resume rate cuts next week",
+          "publishedTime": "2026-09-18T10:00:00Z",
+          "url": "https://africa.test/p2069/cbn-rate-cuts",
+          "summary": "Bank of America expects the Central Bank of Nigeria (CBN) to resume rate cuts."
+        },
+        {
+          "id": "https://africa.test/p2069/kenya-rate-path",
+          "source": "Eastleigh Voice",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Kenya interest-rate path under fresh pressure after regional central bank moves",
+          "publishedTime": "2026-09-18T11:00:00Z",
+          "url": "https://africa.test/p2069/kenya-rate-path",
+          "summary": "Central Bank of Kenya (CBK) policy path faces pressure as regional rates shift."
+        }
+      ]
+    },
+    "B_taiwan_mops_corporate": {
+      "label": "B",
+      "news": [
+        {
+          "id": "https://mops.twse.com.tw/material/otc/3284/p2069/rou",
+          "source": "MOPS 重大訊息 OpenAPI",
+          "sourceId": "mops-material-openapi",
+          "title": "代孫公司三嘉地產株式會社公告向關係人取得使用權資產",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://mops.twse.com.tw/material/otc/3284/p2069/rou",
+          "subject": "[上櫃] [3284] [太普高]",
+          "summary": "向關係人取得使用權資產。會計師開業證書字號：金管會證字第7171號。本次交易係向關係人取得不動產或其使用權資產。"
+        }
+      ]
+    },
+    "C_fed_rate_decision": {
+      "label": "C",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2069-fomc.htm",
+          "source": "Federal Reserve",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2069-fomc.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        }
+      ]
+    },
+    "D_boj_rate_decision": {
+      "label": "D",
+      "news": [
+        {
+          "id": "https://www.cna.com.tw/p2069/boj-fixed",
+          "source": "CNA Finance RSS",
+          "sourceId": "cna-finance-rss",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.cna.com.tw/p2069/boj-fixed",
+          "summary": "Japan's central bank lifts the policy rate in a rate decision."
+        }
+      ]
+    },
+    "E_fed_fixed_plus_discovery": {
+      "label": "E",
+      "expect": "Same Event",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2069-fomc.htm",
+          "source": "Federal Reserve",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2069-fomc.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        },
+        {
+          "id": "https://www.reuters.com/markets/p2069-fed-discovery",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Fed rate decision keeps markets focused after FOMC statement",
+          "publishedTime": "2026-09-18T19:00:00Z",
+          "url": "https://www.reuters.com/markets/p2069-fed-discovery",
+          "summary": "Markets react as the Federal Reserve FOMC interest rate decision is released."
+        }
+      ]
+    },
+    "F_boj_fixed_plus_discovery": {
+      "label": "F",
+      "expect": "Same Event",
+      "news": [
+        {
+          "id": "https://www.cna.com.tw/p2069/boj-fixed",
+          "source": "CNA Finance RSS",
+          "sourceId": "cna-finance-rss",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.cna.com.tw/p2069/boj-fixed",
+          "summary": "Japan's central bank lifts the policy rate in a rate decision."
+        },
+        {
+          "id": "https://apnews.com/p2069/boj-discovery",
+          "source": "Associated Press News",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Japan's central bank raises benchmark interest rate to 1.25%, highest in 31 years",
+          "publishedTime": "2026-09-18T09:00:00Z",
+          "url": "https://apnews.com/p2069/boj-discovery",
+          "summary": "Bank of Japan rate decision lifts the policy rate to a multi-decade high."
+        }
+      ]
+    },
+    "fed_ne_boj": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/p2069/fed-only",
+          "source": "Federal Reserve",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve FOMC interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/p2069/fed-only",
+          "summary": "Federal Reserve rate decision statement."
+        },
+        {
+          "id": "https://apnews.com/p2069/boj-only",
+          "source": "AP",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T09:00:00Z",
+          "url": "https://apnews.com/p2069/boj-only",
+          "summary": "BOJ rate decision."
+        }
+      ]
+    },
+    "ai_order_ne_product_launch": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "https://tw.test/p2069/ai-order",
+          "source": "Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "title": "Taiwan ODM wins major AI server order from US cloud customer",
+          "publishedTime": "2026-09-16T04:00:00Z",
+          "url": "https://tw.test/p2069/ai-order",
+          "summary": "Company secures AI server order for rack shipments later this year."
+        },
+        {
+          "id": "https://tw.test/p2069/ai-launch",
+          "source": "Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "title": "NVIDIA unveils next AI server reference product launch",
+          "publishedTime": "2026-09-16T06:00:00Z",
+          "url": "https://tw.test/p2069/ai-launch",
+          "summary": "Product launch introduces a new AI server platform for developers."
+        }
+      ]
+    },
+    "tw_policy_ne_earnings": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "https://tw.test/p2069/semi-policy",
+          "source": "Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "title": "Taiwan semiconductor policy update from regulators on export controls",
+          "publishedTime": "2026-09-15T02:00:00Z",
+          "url": "https://tw.test/p2069/semi-policy",
+          "summary": "Regulation and policy changes affect Taiwan semiconductor export compliance."
+        },
+        {
+          "id": "https://tw.test/p2069/semi-earn",
+          "source": "Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "title": "Taiwan semiconductor earnings season: TSMC revenue and guidance in focus",
+          "publishedTime": "2026-09-15T03:00:00Z",
+          "url": "https://tw.test/p2069/semi-earn",
+          "summary": "Earnings, revenue and guidance dominate Taiwan semiconductor results week."
+        }
+      ]
+    },
+    "different_companies": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "https://mops.twse.com.tw/p2069/co-a",
+          "source": "MOPS 重大訊息 OpenAPI",
+          "sourceId": "mops-material-openapi",
+          "title": "公告本公司背書保證事宜",
+          "publishedTime": "2026-09-18T02:00:00Z",
+          "url": "https://mops.twse.com.tw/p2069/co-a",
+          "subject": "[上市] [2330] [台積電]",
+          "summary": "重大訊息：背書保證。金管會相關規定適用。"
+        },
+        {
+          "id": "https://mops.twse.com.tw/p2069/co-b",
+          "source": "MOPS 重大訊息 OpenAPI",
+          "sourceId": "mops-material-openapi",
+          "title": "公告本公司取得使用權資產",
+          "publishedTime": "2026-09-18T02:30:00Z",
+          "url": "https://mops.twse.com.tw/p2069/co-b",
+          "subject": "[上櫃] [3284] [太普高]",
+          "summary": "向關係人取得使用權資產交易公告。"
+        }
+      ]
+    },
+    "p2068_mops_vs_africa": {
+      "expect": "Separate Event",
+      "description": "P2-068 regression: MOPS ROU must not absorb Africa/Kenya CB Discovery",
+      "news": [
+        {
+          "id": "https://mops.twse.com.tw/material/otc/3284/p2069/rou",
+          "source": "MOPS 重大訊息 OpenAPI",
+          "sourceId": "mops-material-openapi",
+          "title": "代孫公司三嘉地產株式會社公告向關係人取得使用權資產",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://mops.twse.com.tw/material/otc/3284/p2069/rou",
+          "subject": "[上櫃] [3284] [太普高]",
+          "summary": "向關係人取得使用權資產。會計師開業證書字號：金管會證字第7171號。"
+        },
+        {
+          "id": "https://africa.test/p2069/cbn-rate-cuts",
+          "source": "The Punch",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BofA expects CBN to resume rate cuts next week",
+          "publishedTime": "2026-09-18T10:00:00Z",
+          "url": "https://africa.test/p2069/cbn-rate-cuts",
+          "summary": "Bank of America expects the Central Bank of Nigeria (CBN) to resume rate cuts."
+        },
+        {
+          "id": "https://africa.test/p2069/kenya-fed-pressure",
+          "source": "Eastleigh Voice",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Fed rate hike puts Kenya’s interest-rate path under fresh pressure",
+          "publishedTime": "2026-09-18T11:00:00Z",
+          "url": "https://africa.test/p2069/kenya-fed-pressure",
+          "summary": "Kenya rate path faces pressure after the Federal Reserve rate hike."
+        }
+      ]
+    }
+  },
+  "calendarPairs": {
+    "mops_corporate_ne_fed_calendar": {
+      "expectSeparate": true,
+      "left": {
+        "eventId": "cal:corporate_event/上櫃-3284-太普高/unknown",
+        "eventType": "corporate_event",
+        "title": "Major corporate event",
+        "eventDate": "UNKNOWN",
+        "subject": "[上櫃] [3284] [太普高]",
+        "source": "MOPS 重大訊息 OpenAPI",
+        "sourceUrl": "https://mops.twse.com.tw/material/otc/3284/p2069/rou",
+        "confidence": "unverified",
+        "provenance": "discovery"
+      },
+      "right": {
+        "eventId": "cal:central_bank/fed/unknown",
+        "eventType": "central_bank",
+        "title": "Fed rate decision",
+        "eventDate": "UNKNOWN",
+        "subject": "Fed",
+        "source": "41NBC News",
+        "sourceUrl": "https://www.41nbc.com/p2069/fed",
+        "confidence": "unverified",
+        "provenance": "discovery"
+      }
+    },
+    "fed_calendar_same_subject": {
+      "expectSeparate": false,
+      "left": {
+        "eventId": "cal:central_bank/fed/unknown",
+        "eventType": "central_bank",
+        "title": "Fed rate decision",
+        "eventDate": "UNKNOWN",
+        "subject": "Fed",
+        "source": "Federal Reserve",
+        "sourceUrl": "https://www.federalreserve.gov/p2069/a",
+        "confidence": "verified",
+        "provenance": "official"
+      },
+      "right": {
+        "eventId": "cal:central_bank/fed/unknown",
+        "eventType": "central_bank",
+        "title": "Federal Reserve rate decision this week",
+        "eventDate": "UNKNOWN",
+        "subject": "Fed",
+        "source": "Reuters",
+        "sourceUrl": "https://www.reuters.com/p2069/fed-cal",
+        "confidence": "unverified",
+        "provenance": "discovery"
+      }
+    }
+  }
+}

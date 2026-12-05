@@ -9,7 +9,7 @@
   "fieldBindings": [
     { "field": "date", "elementId": "morningBriefDate" },
     { "field": "executiveSummary", "elementId": "morningExecutiveSummary" },
-    { "field": "macroDecisionLens", "elementId": "morningTopThings" },
+    { "field": "macroDecisionLens", "elementId": "morningMacroLens" },
     { "field": "marketTemperature", "elementId": "morningMarketTemperature" },
     { "field": "globalMarketAndNews.summary", "elementId": "morningGlobalMarket" },
     { "field": "globalMarketAndNews.items", "elementId": "morningGlobalNews" },
@@ -20,16 +20,18 @@
   ],
   "engineNeedles": [
     "setText('morningBriefDate', data.date || '--')",
-    "setText('morningExecutiveSummary', data.executiveSummary || data.summary)",
-    "setText('morningGlobalMarket', data.globalMarketAndNews && data.globalMarketAndNews.summary)",
-    "setText('morningTaiwanMarket', data.taiwanMarketAndNews && data.taiwanMarketAndNews.summary)",
-    "renderTextList('morningTopThings', data.macroDecisionLens)",
+    "renderExecutive(data.executiveSummary || data.summary)",
+    "renderTextList('morningMacroLens', data.macroDecisionLens",
     "renderMarketTemperature()",
     "renderNews('morningGlobalNews', data.globalMarketAndNews && data.globalMarketAndNews.items)",
-    "renderNews('morningTaiwanNews', data.taiwanMarketAndNews && data.taiwanMarketAndNews.items)",
+    "morningTaiwanNews",
+    "emptyText: '今天沒有可靠的重要台灣財經新聞'",
     "renderEvents('morningUpcomingEvents', data.upcomingEvents)",
     "renderThreeThings('morningTodaysThreeThings', data.today3Things)",
     "emptyMorningBrief()",
-    "normalizeMorningBrief("
+    "normalizeMorningBrief(",
+    "parseExecutiveScanCards(",
+    "briefSimplifyPendingCopy(",
+    "今天沒有可靠的重要台灣財經新聞"
   ]
 }

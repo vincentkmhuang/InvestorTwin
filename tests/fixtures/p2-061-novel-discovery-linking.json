@@ -1,0 +1,237 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-061 novel Discovery preservation & linking quality fixtures",
+  "pairs": {
+    "same_event_merge": {
+      "expect": "Same Event",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2061-fomc.htm",
+          "source": "Federal Reserve",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2061-fomc.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        },
+        {
+          "id": "https://www.reuters.com/markets/p2061-fed-decision",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Fed rate decision keeps markets focused after FOMC statement",
+          "publishedTime": "2026-09-18T19:00:00Z",
+          "url": "https://www.reuters.com/markets/p2061-fed-decision",
+          "summary": "Markets react as the Federal Reserve FOMC interest rate decision is released."
+        }
+      ]
+    },
+    "same_company_different_events": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "n1",
+          "source": "Desk",
+          "title": "NVIDIA to Acquire Hugging Face",
+          "publishedTime": "2026-09-03T10:00:00Z",
+          "url": "https://example.test/p2061/nvda-acquire",
+          "summary": "NVIDIA has agreed to acquire Hugging Face."
+        },
+        {
+          "id": "n2",
+          "source": "Desk",
+          "title": "NVIDIA announces a separate manufacturing partnership",
+          "publishedTime": "2026-09-03T12:00:00Z",
+          "url": "https://example.test/p2061/nvda-partner",
+          "summary": "NVIDIA announced a separate manufacturing partnership on the same day."
+        }
+      ]
+    },
+    "same_topic_different_events": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "t1",
+          "source": "Desk A",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Oil prices slip after unexpected inventory build",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://alpha.test/p2061/oil-inv",
+          "summary": "Crude inventories rose more than forecast, pressuring oil prices."
+        },
+        {
+          "id": "t2",
+          "source": "Desk B",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Oil producers debate long-term capacity expansion plans",
+          "publishedTime": "2026-09-18T09:00:00Z",
+          "url": "https://beta.test/p2061/oil-capex",
+          "summary": "Producers disagree on multi-year capacity expansion despite oil market focus."
+        }
+      ]
+    },
+    "fed_decision_vs_speech": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "f1",
+          "source": "Fed",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-17T18:00:00Z",
+          "url": "https://www.federalreserve.gov/p2061/rate-decision",
+          "summary": "FOMC interest rate decision and federal funds target range update."
+        },
+        {
+          "id": "f2",
+          "source": "Fed",
+          "sourceId": "fed-press-rss",
+          "title": "Governor remarks on the economic outlook in prepared speech",
+          "publishedTime": "2026-09-18T15:00:00Z",
+          "url": "https://www.federalreserve.gov/p2061/speech",
+          "summary": "Federal Reserve governor delivers remarks and speech on inflation and growth."
+        }
+      ]
+    },
+    "ai_order_vs_launch": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "a1",
+          "source": "Desk",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Taiwan ODM wins major AI server order from US cloud customer",
+          "publishedTime": "2026-09-16T04:00:00Z",
+          "url": "https://tw.test/p2061/ai-order",
+          "summary": "Company secures AI server order for rack shipments later this year."
+        },
+        {
+          "id": "a2",
+          "source": "Desk",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "NVIDIA unveils next AI server reference product launch",
+          "publishedTime": "2026-09-16T06:00:00Z",
+          "url": "https://tw.test/p2061/ai-launch",
+          "summary": "Product launch introduces a new AI server platform for developers."
+        }
+      ]
+    },
+    "tw_policy_vs_earnings": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "tw1",
+          "source": "Desk",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Taiwan semiconductor policy update from regulators on export controls",
+          "publishedTime": "2026-09-15T02:00:00Z",
+          "url": "https://tw.test/p2061/semi-policy",
+          "summary": "Regulation and policy changes affect Taiwan semiconductor export compliance."
+        },
+        {
+          "id": "tw2",
+          "source": "Desk",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Taiwan semiconductor earnings season: TSMC revenue and guidance in focus",
+          "publishedTime": "2026-09-15T03:00:00Z",
+          "url": "https://tw.test/p2061/semi-earn",
+          "summary": "Earnings, revenue and guidance dominate Taiwan semiconductor results week."
+        }
+      ]
+    },
+    "coarse_unknown_bucket": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "u1",
+          "source": "Alpha",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "City council debates parking fees for next quarter",
+          "publishedTime": "2026-09-18T07:00:00Z",
+          "url": "https://alpha.test/p2061/parking",
+          "summary": "Council members disagree on residential permit costs."
+        },
+        {
+          "id": "u2",
+          "source": "Beta",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Local festival draws crowds in downtown market square",
+          "publishedTime": "2026-09-18T07:10:00Z",
+          "url": "https://beta.test/p2061/festival",
+          "summary": "Organizers say attendance beat last year."
+        }
+      ]
+    },
+    "novel_discovery_pair": {
+      "expect": "Separate Event",
+      "news": [
+        {
+          "id": "nd1",
+          "source": "Reuters",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.reuters.com/p2061/boj",
+          "summary": "BOJ raised its policy rate, signaling further hikes if inflation stays high."
+        },
+        {
+          "id": "nd2",
+          "source": "Bloomberg",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "US nonfarm payrolls blow past expectations in August",
+          "publishedTime": "2026-09-18T12:30:00Z",
+          "url": "https://www.bloomberg.com/p2061/nfp",
+          "summary": "Payrolls beat forecasts while the unemployment rate held steady."
+        }
+      ]
+    },
+    "same_claim_two_discovery": {
+      "expect": "Same Event",
+      "news": [
+        {
+          "id": "b1",
+          "source": "Reuters",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.reuters.com/p2061/boj-a",
+          "summary": "The Bank of Japan raised its policy rate and warned on inflation."
+        },
+        {
+          "id": "b2",
+          "source": "Bloomberg",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "sourceId": "web-discovery-daily",
+          "title": "BOJ lifts policy rate to 31-year high on inflation warning",
+          "publishedTime": "2026-09-18T08:20:00Z",
+          "url": "https://www.bloomberg.com/p2061/boj-b",
+          "summary": "Japan's central bank raised the interest rate as inflation risks persist."
+        }
+      ]
+    }
+  }
+}

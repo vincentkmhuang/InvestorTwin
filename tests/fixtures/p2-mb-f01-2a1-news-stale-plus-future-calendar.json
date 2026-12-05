@@ -1,0 +1,35 @@
+{
+  "id": "p2-mb-f01-2a1-f3-news-stale-plus-future-calendar",
+  "briefDate": "2026-09-26",
+  "pipelineStatus": "skipped_no_new_news",
+  "handoff": {
+    "news": [
+      {
+        "id": "n-2026-09-24",
+        "url": "https://example.test/n-stale",
+        "title": "News lag=2",
+        "publishedTime": "2026-09-24T08:00:00Z"
+      }
+    ],
+    "events": [
+      {
+        "eventId": "evt-2026-09-24",
+        "when": "2026-09-24",
+        "what": "Stale event"
+      },
+      {
+        "eventId": "evt-calendar-2026-10-15",
+        "when": "2026-10-15",
+        "eventDate": "2026-10-15",
+        "what": "Future calendar event"
+      }
+    ]
+  },
+  "expect": {
+    "handoffAsOf": "2026-09-24",
+    "handoffAsOfMustNotBe": "2026-10-15",
+    "contentLagDays": 2,
+    "status": "STALE",
+    "reason": "News/content lag=2 must remain STALE; future calendar must not flip status"
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-063 Preserve Discovery-only corroborated eventId through Path B",
+  "cases": {
+    "A_unverified_discovery": {
+      "label": "discovery-only + unverified → Market blocked",
+      "news": [
+        {
+          "id": "https://alpha.test/p2063/boj-single",
+          "source": "Alpha Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://alpha.test/p2063/boj-single",
+          "summary": "The Bank of Japan raised its policy rate by 25 basis points to 1.25%."
+        },
+        {
+          "id": "https://alpha.test/p2063/filler",
+          "source": "Alpha Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Local festival draws crowds in downtown market square",
+          "publishedTime": "2026-09-18T09:00:00Z",
+          "url": "https://alpha.test/p2063/filler",
+          "summary": "A city festival attracts visitors this weekend."
+        }
+      ]
+    },
+    "B_corroborated_discovery": {
+      "label": "discovery-only + corroborated BOJ → eventId preserved under Fixed Fed pressure",
+      "discovery": [
+        {
+          "id": "https://www.reuters.com/world/p2063-boj-hike",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.reuters.com/world/p2063-boj-hike",
+          "summary": "The Bank of Japan raised its policy rate, signaling further hikes if inflation stays high."
+        },
+        {
+          "id": "https://www.bloomberg.com/news/p2063-boj-hike",
+          "source": "Bloomberg",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BOJ lifts policy rate to 31-year high, warns inflation may exceed target",
+          "publishedTime": "2026-09-18T08:30:00Z",
+          "url": "https://www.bloomberg.com/news/p2063-boj-hike",
+          "summary": "Japan's central bank raised the interest rate and warned inflation could exceed 2%."
+        }
+      ],
+      "fixed": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2063-fomc.htm",
+          "source": "Board of Governors of the Federal Reserve System",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2063-fomc.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        }
+      ]
+    },
+    "C_verified_discovery": {
+      "label": "discovery + official Fed same claim → verified eventId preserved",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2063-verified-fed.htm",
+          "source": "Board of Governors of the Federal Reserve System",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2063-verified-fed.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        },
+        {
+          "id": "https://www.reuters.com/markets/p2063-verified-fed",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Fed rate decision keeps markets focused after FOMC statement",
+          "publishedTime": "2026-09-18T19:00:00Z",
+          "url": "https://www.reuters.com/markets/p2063-verified-fed",
+          "summary": "Markets react as the Federal Reserve FOMC interest rate decision is released."
+        }
+      ]
+    },
+    "G_coarse_fed_vs_boj": {
+      "label": "Fed vs BOJ rate-decision must stay Separate Event",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/p2063/fed-rate",
+          "source": "Federal Reserve",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/p2063/fed-rate",
+          "summary": "FOMC interest rate decision and federal funds target range update."
+        },
+        {
+          "id": "https://english.news.cn/p2063/boj-rate",
+          "source": "Xinhua",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Japan's central bank lifts policy rate to 31-year high, signals more hikes",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://english.news.cn/p2063/boj-rate",
+          "summary": "The Bank of Japan (BOJ) raised its key interest rate by 0.25 percentage points to 1.25 percent."
+        }
+      ]
+    }
+  }
+}

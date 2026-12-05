@@ -229,7 +229,7 @@ try {
 
   $fail2 = New-Object System.Collections.Generic.List[string]
   if ($indexSrc -notlike '*id="morningExecutiveSummary"*') { $fail2.Add('executive summary element missing') }
-  if ($renderFn -notlike "*setText('morningExecutiveSummary', data.executiveSummary || data.summary)*") {
+  if ($renderFn -notlike '*renderExecutive(data.executiveSummary || data.summary)*') {
     $fail2.Add('renderer does not render executiveSummary')
   }
   if ($clickFn -like '*morningExecutiveSummary*') { $fail2.Add('executive summary click path was added to openMorningBriefResearch') }

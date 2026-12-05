@@ -1,0 +1,28 @@
+{
+  "id": "p2-mb-f01-2a1-f2-past-current-event",
+  "briefDate": "2026-09-26",
+  "pipelineStatus": "ok",
+  "handoff": {
+    "news": [
+      {
+        "id": "n-2026-09-25",
+        "url": "https://example.test/n-2026-09-25",
+        "title": "Prior US session news (TW 08:00 legal)",
+        "publishedTime": "2026-09-25T20:00:00Z"
+      }
+    ],
+    "events": [
+      {
+        "eventId": "evt-2026-09-25",
+        "when": "2026-09-25",
+        "what": "Prior US session event"
+      }
+    ]
+  },
+  "expect": {
+    "handoffAsOf": "2026-09-25",
+    "contentLagDays": 1,
+    "status": "FRESH",
+    "reason": "lag=1 within HANDOFF_CONTENT_MAX_LAG_DAYS=1"
+  }
+}

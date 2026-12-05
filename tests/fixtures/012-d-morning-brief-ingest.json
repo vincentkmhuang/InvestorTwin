@@ -1,0 +1,78 @@
+{
+  "sprint": "012-D",
+  "canonicalSource": "data/morning-brief.json",
+  "backupPath": "data/morning-brief.backup.json",
+  "missingResearchId": "does-not-exist-card",
+  "brief": {
+    "date": "2026-08-23",
+    "executiveSummary": "周末休市。週五美股四大指數收跌，台股亦收黑。長債利率偏升，油價與 VIX 需對照敘事，不自動改寫投資決策。",
+    "macroDecisionLens": [
+      "先確認週五美股與台股是否同步轉弱，而不是單一指數雜訊。",
+      "利率與油價若延續週五方向，需對照既有研究卡，而不是另建新卡。",
+      "只有已存在的 Research Card 才能從 Brief 進入研究佇列。"
+    ],
+    "marketTemperature": {
+      "Nasdaq": { "value": "21142.19", "asOf": "2026-08-21 close" },
+      "S&P 500": { "value": "6370.17", "asOf": "2026-08-21 close" },
+      "Dow": { "value": "44785.50", "asOf": "2026-08-21 close" },
+      "SOX": { "value": "5120.40", "asOf": "2026-08-21 close" }
+    },
+    "globalMarketAndNews": {
+      "summary": "週五 Dow / S&P 500 / Nasdaq / SOX 收跌。US 10Y、US 30Y 偏升；Brent、WTI 與 VIX 見當日 Brief 敘事，不新增 schema 欄位。",
+      "items": [
+        {
+          "title": "美股週五收跌，AI 與半導體仍是主軸但風險偏好下降",
+          "source": "Global",
+          "researchId": "hbm"
+        },
+        {
+          "title": "長債與油價波動需對照總經，不自動建立研究卡",
+          "source": "Global",
+          "researchId": "does-not-exist-card"
+        },
+        {
+          "title": "周末無新的美股收盤價，沿用週五 close",
+          "source": "Global",
+          "researchId": null
+        }
+      ]
+    },
+    "taiwanMarketAndNews": {
+      "summary": "TAIEX 週五收黑，科技族群跟隨美股風險偏好。休市日不新增即時報價欄位。",
+      "items": [
+        {
+          "title": "台股跟隨美股科技回檔，光通訊驗證進度仍待對照研究卡",
+          "source": "台股",
+          "researchId": "glass-bridge"
+        },
+        {
+          "title": "無對應研究卡的盤勢觀察只作資訊",
+          "source": "台股",
+          "researchId": null
+        }
+      ]
+    },
+    "aiIndustryHighlights": [
+      { "title": "HBM 供給與 AI 伺服器仍是主軸", "researchId": "hbm" },
+      { "title": "CPO / 光互連時程需對照資料中心採用進度", "researchId": "cpo" },
+      { "title": "不存在的題材不得保留 researchId", "researchId": "does-not-exist-card" }
+    ],
+    "upcomingEvents": [
+      { "title": "下週美股開盤觀察", "when": "2026-08-24" },
+      { "title": "台股開盤觀察", "when": "2026-08-24" }
+    ],
+    "today3Things": [
+      { "text": "核對 Glass Bridge 量產驗證是否有新的供應鏈點名", "researchId": "glass-bridge" },
+      { "text": "檢視 FAU 研究卡待驗證問題", "researchId": "fau" },
+      { "text": "週五最重要三件事中的總經觀察，不建立新卡", "researchId": "does-not-exist-card" }
+    ],
+    "opportunityRadar": [
+      "glass-bridge",
+      "fau",
+      "cpo",
+      "hbm",
+      "does-not-exist-card"
+    ],
+    "opportunityRadarException": false
+  }
+}

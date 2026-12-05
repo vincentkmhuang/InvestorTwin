@@ -1,0 +1,183 @@
+{
+  "schemaVersion": "1.0",
+  "description": "P2-058 Evidence Promotion fixtures A–F",
+  "cases": {
+    "A_official_discovery_fed": {
+      "label": "Discovery + official Fed same claim → verified",
+      "news": [
+        {
+          "id": "https://www.federalreserve.gov/newsevents/pressreleases/p2058-fed.htm",
+          "source": "Board of Governors of the Federal Reserve System",
+          "sourceId": "fed-press-rss",
+          "title": "Federal Reserve issues FOMC statement on interest rate decision",
+          "publishedTime": "2026-09-18T18:00:00Z",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/p2058-fed.htm",
+          "summary": "The Federal Open Market Committee decided on the target range for the federal funds rate."
+        },
+        {
+          "id": "https://www.reuters.com/markets/p2058-fed-decision",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Fed rate decision keeps markets on edge after FOMC statement",
+          "publishedTime": "2026-09-18T19:00:00Z",
+          "url": "https://www.reuters.com/markets/p2058-fed-decision",
+          "summary": "Markets react as the Federal Reserve FOMC interest rate decision lands."
+        }
+      ]
+    },
+    "B_two_independent_media": {
+      "label": "Two independent domains same BOJ claim → corroborated",
+      "news": [
+        {
+          "id": "https://www.reuters.com/world/p2058-boj-hike",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Bank of Japan raises benchmark interest rate to 1.25%",
+          "publishedTime": "2026-09-18T08:00:00Z",
+          "url": "https://www.reuters.com/world/p2058-boj-hike",
+          "summary": "The Bank of Japan raised its policy rate, signaling further hikes if inflation stays high."
+        },
+        {
+          "id": "https://www.bloomberg.com/news/p2058-boj-hike",
+          "source": "Bloomberg",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BOJ lifts policy rate to 31-year high, warns inflation may exceed target",
+          "publishedTime": "2026-09-18T08:30:00Z",
+          "url": "https://www.bloomberg.com/news/p2058-boj-hike",
+          "summary": "Japan's central bank raised the interest rate and warned inflation could exceed 2%."
+        }
+      ]
+    },
+    "C_same_domain_two_articles": {
+      "label": "Same domain two articles → stay unverified",
+      "news": [
+        {
+          "id": "https://www.reuters.com/markets/p2058-same-a",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Bank of Japan raises key interest rate amid inflation pressure",
+          "publishedTime": "2026-09-18T09:00:00Z",
+          "url": "https://www.reuters.com/markets/p2058-same-a",
+          "summary": "BOJ raised the interest rate as inflation stays elevated."
+        },
+        {
+          "id": "https://www.reuters.com/markets/p2058-same-b",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BOJ interest rate hike explained: what the Bank of Japan decided",
+          "publishedTime": "2026-09-18T10:00:00Z",
+          "url": "https://www.reuters.com/markets/p2058-same-b",
+          "summary": "Analysis of the Bank of Japan interest rate decision and inflation outlook."
+        }
+      ]
+    },
+    "D_syndication_mirror": {
+      "label": "Syndicated identical title across hosts → unverified",
+      "news": [
+        {
+          "id": "https://www.reuters.com/business/p2058-syndicated",
+          "source": "Reuters",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "ECB holds interest rate as inflation climbs past target",
+          "publishedTime": "2026-09-18T11:00:00Z",
+          "url": "https://www.reuters.com/business/p2058-syndicated",
+          "summary": "European Central Bank keeps rates unchanged while inflation rises."
+        },
+        {
+          "id": "https://www.msn.com/en-us/money/p2058-syndicated",
+          "source": "MSN",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "ECB holds interest rate as inflation climbs past target",
+          "publishedTime": "2026-09-18T11:05:00Z",
+          "url": "https://www.msn.com/en-us/money/p2058-syndicated",
+          "summary": "European Central Bank keeps rates unchanged while inflation rises."
+        }
+      ]
+    },
+    "E_coarse_unrelated_merge": {
+      "label": "Unrelated events coarse-merged → promotion blocked / not corroborated",
+      "eventOverride": {
+        "eventId": "evt:other/unknown/other",
+        "eventType": "Other",
+        "subject": "unknown",
+        "what": "other"
+      },
+      "news": [
+        {
+          "id": "https://www.alpha-news.test/p2058/oil",
+          "source": "Alpha Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Oil prices slip after unexpected inventory build",
+          "publishedTime": "2026-09-18T07:00:00Z",
+          "url": "https://www.alpha-news.test/p2058/oil",
+          "summary": "Crude inventories rose more than forecast."
+        },
+        {
+          "id": "https://www.beta-news.test/p2058/celebrity",
+          "source": "Beta Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Local festival draws crowds in downtown market square",
+          "publishedTime": "2026-09-18T07:10:00Z",
+          "url": "https://www.beta-news.test/p2058/celebrity",
+          "summary": "Organizers say attendance beat last year."
+        },
+        {
+          "id": "https://www.gamma-news.test/p2058/sports",
+          "source": "Gamma Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "City council debates parking fees for next quarter",
+          "publishedTime": "2026-09-18T07:20:00Z",
+          "url": "https://www.gamma-news.test/p2058/sports",
+          "summary": "Council members disagreed on residential permit costs."
+        }
+      ]
+    },
+    "F_discovery_only_single": {
+      "label": "Single discovery publisher → unverified",
+      "news": [
+        {
+          "id": "https://www.solo-desk.test/p2058/boj-solo",
+          "source": "Solo Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "Bank of Japan signals possible interest rate hike next month",
+          "publishedTime": "2026-09-18T12:00:00Z",
+          "url": "https://www.solo-desk.test/p2058/boj-solo",
+          "summary": "BOJ board member said rates may need to rise further."
+        },
+        {
+          "id": "https://www.solo-desk.test/p2058/boj-solo-2",
+          "source": "Solo Desk",
+          "sourceId": "web-discovery-daily",
+          "provenance": "discovery",
+          "factConfidence": "unverified",
+          "title": "BOJ rate hike odds rise after board member comments",
+          "publishedTime": "2026-09-18T12:30:00Z",
+          "url": "https://www.solo-desk.test/p2058/boj-solo-2",
+          "summary": "Markets price higher chance of Bank of Japan interest rate move."
+        }
+      ]
+    }
+  }
+}

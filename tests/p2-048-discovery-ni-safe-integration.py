@@ -197,7 +197,17 @@ try:
             json.dump(row, handle)
 
     disc_a = discovery_news()
-    disc_b = second_discovery()
+    # Unrelated second Discovery (not same BOJ claim) so the pair stays unverified
+    # discoveryOnly — P2-058 allows corroborated Discovery into Market, which would
+    # otherwise make two same-claim BOJ rows fail this pre-promotion assertion.
+    disc_b = second_discovery(
+        title="Oil prices slip after unexpected inventory build",
+        url="https://www.fx-daily.com/oil-inventory-p2048",
+        id="https://www.fx-daily.com/oil-inventory-p2048",
+        summary="Crude inventories rose more than forecast, pressuring oil prices.",
+        source="FX Daily",
+        subject="oil",
+    )
     integ = integrate_mod.integrate({"news": [disc_a, disc_b]})
     handoff_path = os.path.join(tmp, "data", "research-candidates-handoff.json")
     os.makedirs(os.path.dirname(handoff_path), exist_ok=True)

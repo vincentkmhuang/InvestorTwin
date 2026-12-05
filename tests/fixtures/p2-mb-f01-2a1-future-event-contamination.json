@@ -1,0 +1,35 @@
+{
+  "id": "p2-mb-f01-2a1-f1-future-event-contamination",
+  "briefDate": "2026-09-26",
+  "pipelineStatus": "ok",
+  "handoff": {
+    "news": [
+      {
+        "id": "n-2026-09-24",
+        "url": "https://example.test/n-2026-09-24",
+        "title": "Stale news content",
+        "publishedTime": "2026-09-24T12:00:00Z"
+      }
+    ],
+    "events": [
+      {
+        "eventId": "evt-past-2026-09-24",
+        "when": "2026-09-24",
+        "what": "Past market event"
+      },
+      {
+        "eventId": "evt-future-2026-10-01",
+        "when": "2026-10-01",
+        "what": "Future scheduled event (must not set content freshness)"
+      }
+    ]
+  },
+  "expect": {
+    "handoffAsOf": "2026-09-24",
+    "handoffAsOfMustNotBe": "2026-10-01",
+    "contentLagDays": 2,
+    "status": "STALE",
+    "statusMustNotBe": "FRESH",
+    "reason": "Future event must not contaminate content freshness; news lag=2 → STALE"
+  }
+}

@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $env:PYTHONIOENCODING = 'utf-8'
 
@@ -205,18 +205,16 @@ Add-TestResult 'TEST 116' ($fail116.Count -eq 0) ($fail116 -join "`n")
 
 $fail117 = New-Object System.Collections.Generic.List[string]
 foreach ($needle in @(
-  "renderTextList('morningTopThings'",
-  "setText('morningGlobalMarket'",
-  "setText('morningTaiwanMarket'",
+  "renderTextList('morningMacroLens'",
   "renderNews('morningGlobalNews'",
   "renderNews('morningTaiwanNews'"
 )) {
   if ($DataEngineSrc -notlike "*$needle*") { $fail117.Add("Missing call: $needle") }
 }
-# keepResidual must appear near supporting / topThings render path
+# keepResidual remains on supporting Macro lens path (P2-105A removed Global/Taiwan summary blurbs)
 $keepCount = ([regex]::Matches($DataEngineSrc, 'keepResidual:\s*true')).Count
-if ($keepCount -lt 5) {
-  $fail117.Add("Expected keepResidual:true on topThings + global/taiwan summary/items; found $keepCount")
+if ($keepCount -lt 1) {
+  $fail117.Add("Expected keepResidual:true on macro lens; found $keepCount")
 }
 # Empty-only-from-dedup without residual is forbidden pattern for news lists
 if ($DataEngineSrc -match "renderNews\('morningGlobalNews'[\s\S]{0,120}?keepResidual:\s*false") {
