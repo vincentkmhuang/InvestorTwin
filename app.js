@@ -56,6 +56,22 @@ async function init() {
       onApproved: async (caseId) => {
         await DataEngine.init();
         renderCaseList();
+        if (typeof EarningsReviewUI !== 'undefined') {
+          EarningsReviewUI.populateCasesSelect(DataEngine.getCases());
+        }
+        if (caseId) {
+          await openInvestmentCase(caseId);
+        }
+      }
+    });
+  }
+  if (typeof EarningsReviewUI !== 'undefined') {
+    await EarningsReviewUI.init({
+      cases: DataEngine.getCases(),
+      onApproved: async (caseId) => {
+        await DataEngine.init();
+        await WorkflowEngine.init();
+        renderCaseList();
         if (caseId) {
           await openInvestmentCase(caseId);
         }

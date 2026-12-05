@@ -79,6 +79,10 @@ function Invoke-ModelBuilderRunner($rootPath, [string[]]$argList) {
   return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-model-builder-ai.py' $argList
 }
 
+function Invoke-EarningsReviewRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-earnings-review-ai.py' $argList
+}
+
 function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
@@ -3131,6 +3135,60 @@ while ($listener.IsListening) {
         $runnerArgs = @('--mode', 'approve', '--draft-id', $draftId)
         if ($body.applyThesis -eq $true) { $runnerArgs += '--apply-thesis' }
         $res = Invoke-ModelBuilderRunner $root $runnerArgs
+        Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/earnings-review/drafts' -and $method -eq 'GET') {
+      $res = Invoke-EarningsReviewRunner $root @('--mode', 'list-drafts')
+      Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 500 })
+    }
+    elseif ($localPath -eq '/api/earnings-review/outline' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $caseId = if ($body -and $body.caseId) { ([string]$body.caseId).Trim() } else { '' }
+      $period = if ($body -and $body.period) { ([string]$body.period).Trim() } else { '' }
+      if (-not $caseId -or -not $period) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '請選擇既有 Investment Case 並輸入財報季度（例如 2026Q4）' } 400
+      } else {
+        $res = Invoke-EarningsReviewRunner $root @('--mode', 'outline', '--case-id', $caseId, '--period', $period)
+        Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/earnings-review/run' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      if (-not $body -or -not (Test-IsJsonObject $body.outline)) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '必須先提供經人類核准的覆盤 outline' } 400
+      } else {
+        $tmpDir = Join-Path $root 'tmp'
+        if (-not (Test-Path -LiteralPath $tmpDir)) { New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null }
+        $tmpOutline = Join-Path $tmpDir ('er-outline-' + [Guid]::NewGuid().ToString('N') + '.json')
+        $tmpTranscript = $null
+        try {
+          Write-Utf8Text $tmpOutline ($body.outline | ConvertTo-Json -Depth 10)
+          $runnerArgs = @('--mode', 'run', '--outline-file', $tmpOutline)
+          if ($body.transcriptText -and -not [string]::IsNullOrWhiteSpace([string]$body.transcriptText)) {
+            $tmpTranscript = Join-Path $tmpDir ('er-transcript-' + [Guid]::NewGuid().ToString('N') + '.txt')
+            Write-Utf8Text $tmpTranscript ([string]$body.transcriptText)
+            $runnerArgs += @('--transcript-file', $tmpTranscript)
+          }
+          if ($body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+          $res = Invoke-EarningsReviewRunner $root $runnerArgs
+          $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+          Send-Json $response $res.payload $status
+        } finally {
+          if (Test-Path -LiteralPath $tmpOutline) { Remove-Item -LiteralPath $tmpOutline -Force -ErrorAction SilentlyContinue }
+          if ($tmpTranscript -and (Test-Path -LiteralPath $tmpTranscript)) { Remove-Item -LiteralPath $tmpTranscript -Force -ErrorAction SilentlyContinue }
+        }
+      }
+    }
+    elseif ($localPath -eq '/api/earnings-review/approve' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $draftId = if ($body -and $body.draftId) { ([string]$body.draftId).Trim() } else { '' }
+      if (-not $draftId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'draftId is required' } 400
+      } else {
+        $runnerArgs = @('--mode', 'approve', '--draft-id', $draftId)
+        if ($body.applyCase -eq $true) { $runnerArgs += '--apply-case' }
+        $res = Invoke-EarningsReviewRunner $root $runnerArgs
         Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
       }
     }

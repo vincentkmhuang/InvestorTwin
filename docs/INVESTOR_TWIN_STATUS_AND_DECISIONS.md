@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-05
-- **目前專案階段**：Phase 2 — Morning Brief 穩定運行中；Market Research（方案 C Phase A+B）與 Model Builder（方案 C Phase A+B，含動態 `.xlsx` 匯出）均已完成實戰驗證並上線
+- **目前專案階段**：Phase 2 — Morning Brief 穩定運行中；三大金融研究決策工作流（Market Research、Model Builder 含 `.xlsx` 匯出、Earnings Reviewer）全套 Phase A+B 均已實戰驗證並上線
 
 ---
 
@@ -21,6 +21,7 @@
 | **D-007** | 2026-12-05 | GitHub 同步邊界與歷史歸檔 | 嚴格落實 Handbook 10.1／10.2（`Investment Data ≠ Code`）：GitHub 僅同步程式碼、介面、現行規格、Schema／合約與測試；個人研究卡片（`research/`）、個人投資追蹤／假設與每日執行期中間檔一律只留本機不推上 GitHub。散落歷史草稿統一歸檔至 `docs/Archive/`。 | 生效中 |
 | **D-008** | 2026-12-05 | Anthropic Market Researcher 整合方案（方案 C） | 採分階段漸進整合（方案 C）：Phase A 先於 `workflows/market-research/` 建立去券商化、對齊 Investor DNA 與四級證據分離的 `agents/` 與 4 個 `skills/*/SKILL.md` 規格書（捨棄 `pptx-author` 移入 Parking Lot）；維持 D-004 免費公開來源邊界與 D-007 隔離邊界（規格書入 GitHub 版控，研究草稿一律落於本機 `research/_drafts/`，經 Human Gate 核准才合併進 `research/<id>/`）。待實戰驗證品質穩定後，Phase B 再評估以同一套規格書掛接本機 Python／Gemini 管線與網頁按鈕。 | 生效中 |
 | **D-009** | 2026-12-05 | Anthropic Model Builder 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/model-builder/` 建立對齊 Investment Case 架構之 `valuation-orchestrator.md` 與 3 個核心技能（`financial-quality-bridge`、`multi-method-valuation`、`model-audit`），沿用既有 `dna-valuation-check`、捨棄 `lbo-model`（Parking Lot）；所有數學計算（8 種估值法、安全邊際、2D 敏感度、反推預期與模型稽核）強制由確定性腳本 `scripts/model-builder-engine.py` 執行（禁止 LLM 心算）；草稿落於本機 `research/_model_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）進行首次實戰驗證；Phase B 接軌網頁投資個案介面並保留「可選匯出本機 `.xlsx` 試算表」能力。 | 生效中 |
+| **D-010** | 2026-12-05 | Anthropic Earnings Reviewer 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/earnings-review/` 建立 1 份主控 `earnings-orchestrator.md` 與 2 份核心技能（`earnings-call-forensics`、`thesis-trigger-check`），100% 直接複用既有 `model-audit` 與 `scripts/model-builder-engine.py`；支援公開來源查核＋使用者可選貼上本機法說逐字稿（無逐字稿標 `[NO_TRANSCRIPT]`，嚴守 D-004）；所有差異計算與估值 Before/After 漂移交由確定性腳本 `scripts/earnings-review-engine.py`；草稿落於本機 `research/_earnings_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）2026 Q3 財報與法說進行首次實戰覆盤。 | 生效中 |
 
 ---
 
@@ -61,3 +62,8 @@
 - [x] **決策 D-009（2026-12-05）**：拍板採用方案 C，建立 `workflows/model-builder/`（保留 3 核心技能、沿用 `dna-valuation-check`、捨棄 `lbo-model`）、確定性計算與稽核引擎 `scripts/model-builder-engine.py`，Phase A 以雙鴻（3324）實戰驗證，Phase B 保留可選本機 `.xlsx` 匯出能力。
 - [x] **Phase A 規格書、確定性引擎與雙鴻（3324）實戰入庫（2026-12-05）**：建立 `workflows/model-builder/` 5 份規格書、`scripts/model-builder-engine.py`（全 8 種估值法、財務品質橋接、2D 敏感度矩陣、二分法反推 DCF 隱含成長率、10 條獨立 `model-audit` 規則），通過 `tests/p2-114-model-builder-phase-a.py`；以雙鴻（3324）走完 Checkpoint 1 → 公開財報查核 → 確定性引擎計算與稽核 → Checkpoint 2 拍板，正式入庫 `data/investment-cases.json`（`3324-ai-liquid-cooling`）並掛接 `data/theses/ai-thermal.json`（`linkedDecision`）。
 - [x] **Phase B 管線、動態公式 `.xlsx` 匯出器與網頁介面落地（2026-12-05）**：建立零外部套件相依的 `scripts/export-valuation-xlsx.py`（純 OOXML 4 工作表＋藍字輸入／黑字動態公式）與 `scripts/run-model-builder-ai.py`（支援 `list-drafts` / `audit-cases` / `outline` / `run` / `export-xlsx` / `approve`，CRITICAL 稽核錯誤強制阻擋入庫），升級 `js/workflow-engine.js` 補齊全部 8 種估值法計算，於 `serve.ps1` 掛接 `/api/model-builder/*` 端點與 `.xlsx` 下載，並於投資個案頁面新增 `js/model-builder-ui.js`；通過 `tests/p2-115-model-builder-phase-b.py` 與既有回歸測試。
+
+### 階段五：Earnings Reviewer 季報覆盤與決策觸發器整合（方案 C — 2026-12-05 完成 Phase A 實戰驗證與 Phase B 上線）
+- [x] **決策 D-010（2026-12-05）**：拍板採用方案 C，建立精簡複用版 `workflows/earnings-review/`（1 Agent + 2 Skills，100% 複用既有 `model-audit` 與 `model-builder-engine.py`），支援公開來源＋可選貼上法說逐字稿，Phase A 以雙鴻（3324）2026 Q3 財報與法說實戰驗證。
+- [x] **Phase A 規格書、確定性引擎與雙鴻（3324）2026 Q3 實戰入庫（2026-12-05）**：建立 `workflows/earnings-review/` 4 份規格書、`scripts/earnings-review-engine.py`（QoQ / YoY / bps 差異、單季 FCF 轉換率、估值 Before vs. After 漂移與三級 Decision Trigger）並通過 `tests/p2-116-earnings-review-phase-a.py`；完成雙鴻 2026 Q3 季報與法說壓力測試（判定 `CHALLENGED` / `RE_RUN_VALUATION`），經 Checkpoint 2 拍板追加至 `research/ai-liquid-cooling/` 並微調 `3324-ai-liquid-cooling` TTM EPS（`44.72` / Base `804.96`）。
+- [x] **Phase B 管線與網頁 Human Gate 覆盤介面落地（2026-12-05）**：建立零外部套件相依的 `scripts/run-earnings-review-ai.py`（動態讀取 `workflows/earnings-review/` 規格書，支援公開來源與可選貼上法說逐字稿文字，強制經 `earnings-review-engine.py` 計算與 `CRITICAL` 稽核阻擋），於 `serve.ps1` 掛接 `/api/earnings-review/*` 四個端點，並於「📋 投資個案」頁面新增 `js/earnings-review-ui.js`；通過 `tests/p2-117-earnings-review-phase-b.py` 與全套回歸測試。
