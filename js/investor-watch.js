@@ -199,6 +199,147 @@ const InvestorWatch = {
         if (typeof showPage === 'function') showPage('queue');
       };
     });
+
+    container.querySelectorAll('[data-watch-ai-scan]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-watch-id');
+        if (!id || this._busyById?.[id]) return;
+        this._busyById = this._busyById || {};
+        this._draftsById = this._draftsById || {};
+        this._errorsById = this._errorsById || {};
+        this._busyById[id] = true;
+        delete this._errorsById[id];
+        await this.render(container);
+        try {
+          const res = await fetch('/api/today-verify/watch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            this._errorsById[id] = data.message || data.error || 'AI 查核失敗';
+          } else {
+            this._draftsById[id] = data;
+          }
+        } catch (_) {
+          this._errorsById[id] = '無法連線至本機伺服器（請確認 serve.ps1 已啟動）';
+        } finally {
+          this._busyById[id] = false;
+          await this.render(container);
+        }
+      };
+    });
+
+    container.querySelectorAll('[data-watch-apply-note]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-watch-id');
+        const panel = button.closest('.tv-review-panel');
+        const noteEl = panel ? panel.querySelector('[data-watch-note-input]') : null;
+        const statusEl = panel ? panel.querySelector('[data-watch-status-apply]') : null;
+        const verificationNote = String(noteEl?.value || '').trim();
+        if (!verificationNote) {
+          window.alert('驗證備註不可為空。');
+          return;
+        }
+        const payload = { action: 'updateVerification', id, verificationNote };
+        if (statusEl && statusEl.value) payload.status = statusEl.value;
+        const result = await this.post(payload);
+        if (!result.ok) {
+          window.alert(result.message || '寫入驗證備註失敗');
+          return;
+        }
+        if (this._draftsById) delete this._draftsById[id];
+        await this.render(container);
+      };
+    });
+
+    container.querySelectorAll('[data-watch-to-check]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-watch-id');
+        const item = this.items.find(r => r.id === id);
+        if (!item || typeof InvestmentCheck === 'undefined') return;
+        const res = await InvestmentCheck.createFromAttention({
+          eventRef: item.eventRef || '',
+          researchQuestion: item.watchTheme || item.rawObservation || ''
+        });
+        if (res?.ok) {
+          const checkEl = document.getElementById('todayInvestmentCheck');
+          if (checkEl) await InvestmentCheck.render(checkEl);
+        }
+      };
+    });
+
+    container.querySelectorAll('[data-watch-dismiss-draft]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-watch-id');
+        if (this._draftsById) delete this._draftsById[id];
+        if (this._errorsById) delete this._errorsById[id];
+        await this.render(container);
+      };
+    });
+  },
+
+  renderDraftPanel(item) {
+    const id = item.id;
+    const busy = !!(this._busyById && this._busyById[id]);
+    const err = this._errorsById && this._errorsById[id];
+    const draft = this._draftsById && this._draftsById[id];
+    if (busy) {
+      return '<div class="tv-review-panel"><p class="muted">🔍 正在透過公開來源靜音查核最新 Evidence（僅產草稿，不會自動改寫資料）…</p></div>';
+    }
+    if (err) {
+      return `<div class="tv-review-panel tv-review-error">
+        <p>${this.escapeHtml(err)}</p>
+        <button type="button" data-watch-dismiss-draft="1" data-watch-id="${this.escapeHtml(id)}">關閉</button>
+      </div>`;
+    }
+    if (!draft) return '';
+    const hasEv = !!draft.hasMaterialEvidence;
+    const badgeHtml = hasEv
+      ? '<span class="it-badge it-badge-warning">發現新 Evidence 候選 · 待人工確認</span>'
+      : '<span class="it-badge it-badge-neutral">保持安靜 · 尚無重大新 Evidence</span>';
+    const ev = draft.evidence || {};
+    const classes = ['FACT', 'ESTIMATE', 'INFERENCE', 'UNKNOWN'];
+    const evHtml = classes.map(cls => {
+      const rows = Array.isArray(ev[cls]) ? ev[cls] : [];
+      const body = rows.length ? rows.map(r => `<li>${this.escapeHtml(r)}</li>`).join('') : '<li class="muted">—</li>';
+      return `<div class="tv-ev-col"><span class="evidence-class-${cls.toLowerCase()}">${cls}</span><ul>${body}</ul></div>`;
+    }).join('');
+    const sources = Array.isArray(draft.sources) ? draft.sources : [];
+    const srcHtml = sources.length
+      ? `<div class="tv-sources-block"><span class="today-meta-label">公開查核來源</span><ul class="tv-sources-list">${sources.map(s => {
+          const label = this.escapeHtml([s.source, s.title, s.date].filter(Boolean).join(' · '));
+          return s.url
+            ? `<li><a href="${this.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${label}</a></li>`
+            : `<li>${label}</li>`;
+        }).join('')}</ul></div>`
+      : '';
+    return `<div class="tv-review-panel" data-watch-draft-panel="1">
+      <div class="tv-review-head">
+        <div class="today-card-badges">${badgeHtml}<span class="it-badge it-badge-neutral it-num">查核日 ${this.escapeHtml(draft.asOf || '--')}</span></div>
+        <button type="button" data-watch-dismiss-draft="1" data-watch-id="${this.escapeHtml(id)}">收合</button>
+      </div>
+      <p class="tv-review-summary">${this.escapeHtml(draft.quietVerdict || '')}</p>
+      <div class="tv-evidence-grid">${evHtml}</div>
+      ${srcHtml}
+      <div class="tv-inline-form">
+        <label class="mr-block-label">擬寫入之驗證備註（確認後才會更新本機檔案）
+          <textarea data-watch-note-input="1" rows="2">${this.escapeHtml(draft.suggestedVerificationNote || '')}</textarea>
+        </label>
+        <div class="tv-inline-actions">
+          <label class="today-status-label">同步更新狀態
+            <select data-watch-status-apply="1">
+              <option value="">維持原狀態</option>
+              <option value="Watching"${!hasEv ? ' selected' : ''}>Watching（持續安靜觀察）</option>
+              <option value="NewEvidence"${hasEv ? ' selected' : ''}>NewEvidence（已有新證據）</option>
+            </select>
+          </label>
+          <button type="button" class="mr-btn-primary" data-watch-apply-note="1" data-watch-id="${this.escapeHtml(id)}">確認寫入驗證備註</button>
+          ${hasEv ? `<button type="button" class="mr-btn-secondary" data-watch-to-check="1" data-watch-id="${this.escapeHtml(id)}">→ 升級為 Investment Check</button>` : ''}
+        </div>
+      </div>
+    </div>`;
   },
 
   cardHtml(item) {
@@ -206,7 +347,7 @@ const InvestorWatch = {
     const statusMeta = this.STATUSES.find(row => row.id === status) || { id: status, label: status };
     const badgeTone = status === 'Pending'
       ? 'it-badge-warning'
-      : (status === 'Escalated' ? 'it-badge-positive' : 'it-badge-info');
+      : (status === 'Escalated' || status === 'NewEvidence' ? 'it-badge-positive' : 'it-badge-info');
     const options = this.STATUSES.map(row =>
       `<option value="${this.escapeHtml(row.id)}"${row.id === status ? ' selected' : ''}>${this.escapeHtml(row.label)}</option>`
     ).join('');
@@ -214,6 +355,7 @@ const InvestorWatch = {
     const rawText = String(item.rawObservation || '').trim();
     const showRawSeparately = rawText && rawText !== themeText;
     const createdDate = String(item.createdAt || '').slice(0, 10);
+    const busy = !!(this._busyById && this._busyById[item.id]);
     return `<article class="investor-watch-card" data-watch-id="${this.escapeHtml(item.id)}">
       <div class="today-card-head">
         <div class="today-card-badges">
@@ -233,9 +375,11 @@ const InvestorWatch = {
         <label class="today-status-label">狀態
           <select data-watch-status="1" data-watch-id="${this.escapeHtml(item.id)}">${options}</select>
         </label>
+        <button type="button" class="tv-btn-ai" data-watch-ai-scan="1" data-watch-id="${this.escapeHtml(item.id)}"${busy ? ' disabled' : ''}>${busy ? '查核中…' : '🔍 AI 查核新證據'}</button>
         <button type="button" data-watch-to-queue="1">進 Research Queue →</button>
         <button type="button" data-watch-close="1" data-watch-id="${this.escapeHtml(item.id)}">結束觀察</button>
       </div>
+      ${this.renderDraftPanel(item)}
     </article>`;
   }
 };

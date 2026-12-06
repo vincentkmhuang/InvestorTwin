@@ -83,6 +83,10 @@ function Invoke-EarningsReviewRunner($rootPath, [string[]]$argList) {
   return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-earnings-review-ai.py' $argList
 }
 
+function Invoke-TodayVerifyRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-today-verify-ai.py' $argList
+}
+
 function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
@@ -1363,6 +1367,35 @@ function Invoke-InvestorWatchAction($rootPath, $body) {
       if ([string]$row.id -eq $id) {
         $found = $true
         $row.status = $status
+        $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK') -Force
+      }
+      $next += $row
+    }
+    if (-not $found) {
+      return @{ ok = $false; statusCode = 404; error = 'missing_watch'; message = 'Investor Watch item not found' }
+    }
+    $store.items = $next
+    Write-InvestorWatch $rootPath $store
+    return @{ ok = $true; statusCode = 200; items = @(Get-AsArray $store.items) }
+  }
+
+  if ($action -eq 'updateverification' -or $action -eq 'update_verification') {
+    $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+    $note = if ($body -and $body.verificationNote) { ([string]$body.verificationNote).Trim() } else { '' }
+    $status = if ($body -and $body.status) { ([string]$body.status).Trim() } else { '' }
+    if (-not $id -or -not $note) {
+      return @{ ok = $false; statusCode = 400; error = 'invalid_payload'; message = 'id and verificationNote are required' }
+    }
+    if ($status -and ($allowed -notcontains $status)) {
+      return @{ ok = $false; statusCode = 400; error = 'invalid_status'; message = 'Unsupported Investor Watch status' }
+    }
+    $found = $false
+    $next = @()
+    foreach ($row in @(Get-AsArray $store.items)) {
+      if ([string]$row.id -eq $id) {
+        $found = $true
+        $row | Add-Member -NotePropertyName verificationNote -NotePropertyValue $note -Force
+        if ($status) { $row.status = $status }
         $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK') -Force
       }
       $next += $row
@@ -3298,6 +3331,28 @@ while ($listener.IsListening) {
         if ($body.applyThesis -eq $true) { $runnerArgs += '--apply-thesis' }
         $res = Invoke-ModelBuilderRunner $root $runnerArgs
         Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/today-verify/check' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+      if (-not $id) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'id is required' } 400
+      } else {
+        $res = Invoke-TodayVerifyRunner $root @('check', '--id', $id)
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
+      }
+    }
+    elseif ($localPath -eq '/api/today-verify/watch' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $id = if ($body -and $body.id) { ([string]$body.id).Trim() } else { '' }
+      if (-not $id) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = 'id is required' } 400
+      } else {
+        $res = Invoke-TodayVerifyRunner $root @('watch', '--id', $id)
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
       }
     }
     elseif ($localPath -eq '/api/earnings-review/drafts' -and $method -eq 'GET') {

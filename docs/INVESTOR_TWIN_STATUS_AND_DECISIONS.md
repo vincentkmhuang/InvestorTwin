@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-06
-- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線，Morning Brief 已完成 3+1 金融專精技能整合（Rev A8+，D-013）
+- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線，Morning Brief（D-013）與今日工作台 AI 快速查證（D-014）均已落地並打通完整 Core Loop
 
 ---
 
@@ -25,6 +25,7 @@
 | **D-011** | 2026-12-05 | Anthropic Valuation Reviewer 處置決議（方案 A — Parking Lot） | 依 Handbook 11.4 Feature Gate 決議**暫不整合，整組移入 Parking Lot**。理由：其原始架構約 80% 屬私募基金中後台（GP/LP、Waterfall、ASC 820 未上市核算，違反 Handbook 4.5 與個人投資者定位），約 10% 已由既有 `model-audit` 與 `earnings-review` 涵蓋。僅留存兩項概念（跨個案過期估值檢查、Decision History 報酬歸因學習）備查，待未來正式啟動 `💼 投資組合` 頁面與 Phase 4 Parking Lot Review 時再回頭評估。 | Parking Lot（不重複討論） |
 | **D-012** | 2026-12-05 | 前端設計系統 V1.0 與市場慣例漲跌色 | 建立 `docs/design-system.md` 與 `style.css` 統一 `:root` Design Tokens（淺灰白工作檯 `#F8FAFC`、純白卡片 `#FFFFFF`、細邊框 `#E2E8F0`、微陰影、等寬數字 `tabular-nums`、跨裝置防溢出與窄螢幕自適應）；市場漲跌色採「**依市場慣例**」原則：台股（`data-market="tw"`）紅漲綠跌，美股／國際指標（`data-market="intl"`）綠漲紅跌，與風險／稽核／證據語意色清楚分離。 | 生效中 |
 | **D-013** | 2026-12-06 | Morning Brief 整合 Anthropic 金融 Agent Skills（方案 A — Rev A8+） | 採方案 A，在既有 Rev A8 晨報管線之上導入 3+1 項本土化金融技能規格書（`workflows/morning-brief/skills/`）：`coverage-pulse`（承接 `morning-note`，徹底移除 Trade Ideas）、`catalyst-linker`（承接 `catalyst-calendar`）、`thesis-signal-detector`（承接 `thesis-tracker` 唯讀偵測層，嚴禁自動改寫 Thesis）與條件式 `earnings-preview-trigger`（承接 `earnings-preview`，僅在持股／追蹤個案未來 7 天內有財報／法說／關鍵營收時觸發）。管線唯讀讀取本機 `data/portfolio.json`、`data/investment-cases.json` 與 `data/theses/*.json`，嚴禁干擾台／美前五大頭條排序。 | 生效中 |
+| **D-014** | 2026-12-06 | 今日工作台整合 Anthropic 快速查證技能（方案 A — Quick Verify） | 採方案 A，於 `workflows/today-workbench/` 建立 2 份輕量快速查證技能規格書（`investment-check-verifier` 承接 `thesis-tracker` 查證層、`watch-evidence-scanner` 承接 `thesis/catalyst` 靜音追蹤層），搭配零相依腳本 `scripts/run-today-verify-ai.py` 與 `serve.ps1` 按需端點（`/api/today-verify/check`、`/api/today-verify/watch`）。嚴守強制 Human Gate（AI 僅產唯讀草稿於頁內審閱面板，取代原本連環 `window.prompt` 彈窗，須人工確認後才寫入）、四類證據分離、Quiet-by-Default 佐證門檻與零買賣建議／零自動估值紅線。 | 生效中 |
 
 ---
 
@@ -98,3 +99,9 @@
 - [x] **升級 AI 晨報管線（`scripts/generate-morning-brief-ai.py`）**：新增唯讀載入器自動讀入本機 `data/portfolio.json`（若有）、`data/investment-cases.json`、`data/theses/*.json` 與 `workflows/morning-brief/skills/*/SKILL.md`；內建決定性後置護欄（強制過濾幻覺 ID、強制 7 日條件前瞻門檻、強制 Kill Criteria 訊號標記 `evidenceClass: "INFERENCE"`、全欄位報牌詞彙淨化與 `todayFingerprint` 去重鍵），100% 向下相容既有每日 08:00 排程。
 - [x] **升級 Morning Brief 前端渲染（`js/data-engine.js`、`style.css`、`index.html`）**：`Today's 3 Things` 支援標的代號、假設訊號／Kill Criteria 警示徽章與「檢視投資個案／開啟研究卡」直達鍵；「後續應注意事項」支援標的標籤、假設檢驗點（`檢驗假設`）與 7 日內條件式「📋 財報／法說前瞻必看指標」區塊。
 - [x] **驗證**：新增並通過端到端離線驗收 `tests/p2-123-morning-brief-financial-skills.py`（連同 `p2-110`、`p2-112`–`p2-122` 與 `015-thesis-layer.ps1` 全 14 項檢核 PASS，且唯讀檔案雜湊零變動）。
+
+### 階段八：今日工作台 AI 快速查證工作流（方案 A — D-014，2026-12-06 完成落地與驗收）
+- [x] **決策 D-014（2026-12-06）**：拍板採用方案 A，補齊 `Morning Brief → 今日工作台快速查證 → 研究卡 → 投資個案 → 投資組合` 之最後一塊 AI 輔助拼圖；建立 `workflows/today-workbench/`（`README.md`、`investment-check-verifier/SKILL.md`、`watch-evidence-scanner/SKILL.md`）。
+- [x] **本機唯讀查證引擎與 API（`scripts/run-today-verify-ai.py`、`serve.ps1`）**：動態讀取 `SKILL.md` 與本機關聯研究卡／Thesis／投資個案，採兩段式 Gemini 公開搜尋＋結構化抽取（缺金鑰安全回退碼 10）；內建保守判定護欄（無 FACT/ESTIMATE 強制回落 `UNKNOWN`）、Watch 雙重佐證靜音門檻（無實質事實與來源強制 `KEEP_QUIET`）與嚴格去買賣建議淨化器；於 `serve.ps1` 掛接 `/api/today-verify/check`、`/api/today-verify/watch` 及 `POST /api/investor-watch` `updateVerification` 動作。
+- [x] **今日工作台頁內 Human Gate 審閱面板（`js/investment-check.js`、`js/investor-watch.js`、`style.css`、`index.html`）**：`Investment Check` 新增「🤖 AI 查證草稿」按鈕並以頁內四類證據＋可編輯 Assessment 審閱面板全面取代連環 `window.prompt`；`Investor Watch` 新增「🔍 AI 查核新證據」按鈕，呈現靜音／新證據候選摘要與一鍵寫入驗證備註／升級 Check 按鈕。
+- [x] **驗證**：新增並通過端到端離線驗收 `tests/p2-124-today-workbench-ai-verify.py`（連同 `p2-110`、`p2-112`–`p2-123` 與 `015-thesis-layer.ps1` 全 15 項檢核 PASS，且唯讀資料檔零變動、`serve.ps1` 語法零錯誤、`:root` 外零硬編碼色碼）。

@@ -240,37 +240,67 @@ const InvestmentCheck = {
       };
     });
 
+    container.querySelectorAll('[data-check-ai-verify]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-check-id');
+        if (!id || this._busyById?.[id]) return;
+        this._busyById = this._busyById || {};
+        this._draftsById = this._draftsById || {};
+        this._errorsById = this._errorsById || {};
+        this._openPanelById = this._openPanelById || {};
+        this._busyById[id] = true;
+        this._openPanelById[id] = true;
+        delete this._errorsById[id];
+        await this.render(container);
+        try {
+          const res = await fetch('/api/today-verify/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            this._errorsById[id] = data.message || data.error || 'AI 查證失敗';
+          } else {
+            this._draftsById[id] = data;
+          }
+        } catch (_) {
+          this._errorsById[id] = '無法連線至本機伺服器（請確認 serve.ps1 已啟動）';
+        } finally {
+          this._busyById[id] = false;
+          await this.render(container);
+        }
+      };
+    });
+
     container.querySelectorAll('[data-check-assess]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-check-id');
+        this._openPanelById = this._openPanelById || {};
+        this._openPanelById[id] = !this._openPanelById[id];
+        await this.render(container);
+      };
+    });
+
+    container.querySelectorAll('[data-check-confirm-assess]').forEach(button => {
       button.onclick = async () => {
         const id = button.getAttribute('data-check-id');
         const current = this.items.find(row => row.id === id);
         const researchRef = String(current?.researchRef || '').trim();
         if (!researchRef) {
-          window.alert('請先 Link 既有 Research Card，再寫入 Assessment。');
+          window.alert('請先點「Link 研究卡」連結既有 Research Card，再確認寫入 Assessment。');
           return;
         }
-        const statusInput = window.prompt(
-          'Assessment status（不是買賣建議）：\nSUPPORTED | CHALLENGED | CHANGED | UNKNOWN',
-          'UNKNOWN'
-        );
-        if (statusInput === null) return;
-        const status = String(statusInput).trim().toUpperCase();
+        const panel = button.closest('.tv-review-panel');
+        const status = String(panel?.querySelector('[data-assess-status-select]')?.value || 'UNKNOWN').trim().toUpperCase();
         if (!['SUPPORTED', 'CHALLENGED', 'CHANGED', 'UNKNOWN'].includes(status)) {
           window.alert('status 必須是 SUPPORTED / CHALLENGED / CHANGED / UNKNOWN');
           return;
         }
-        const note = window.prompt(
-          'Assessment note（禁止 BUY/SELL/ADD/EXIT；這不是交易指令）：',
-          ''
-        );
-        if (note === null) return;
-        const evidenceRaw = window.prompt(
-          'evidenceRefs（可選）：貼一筆 newsRef 或 claim 文字，可留空',
-          ''
-        );
-        if (evidenceRaw === null) return;
-        const evidenceRefs = String(evidenceRaw).trim()
-          ? [{ class: 'UNKNOWN', newsRef: String(evidenceRaw).trim(), claim: null }]
+        const note = String(panel?.querySelector('[data-assess-note-input]')?.value || '').trim();
+        const evidenceRaw = String(panel?.querySelector('[data-assess-evidence-input]')?.value || '').trim();
+        const evidenceRefs = evidenceRaw
+          ? [{ class: 'INFERENCE', newsRef: evidenceRaw, claim: null }]
           : [];
         const asOf = new Date().toISOString().slice(0, 10);
         const result = await this.post({
@@ -280,7 +310,7 @@ const InvestmentCheck = {
             status,
             researchRef,
             evidenceRefs,
-            note: String(note).trim(),
+            note,
             asOf
           }
         });
@@ -288,9 +318,95 @@ const InvestmentCheck = {
           window.alert(result.message || 'Assessment 寫入失敗');
           return;
         }
+        if (this._draftsById) delete this._draftsById[id];
+        if (this._openPanelById) delete this._openPanelById[id];
         await this.render(container);
       };
     });
+
+    container.querySelectorAll('[data-check-dismiss-panel]').forEach(button => {
+      button.onclick = async () => {
+        const id = button.getAttribute('data-check-id');
+        if (this._draftsById) delete this._draftsById[id];
+        if (this._errorsById) delete this._errorsById[id];
+        if (this._openPanelById) delete this._openPanelById[id];
+        await this.render(container);
+      };
+    });
+  },
+
+  renderReviewPanel(item) {
+    const id = item.id;
+    const busy = !!(this._busyById && this._busyById[id]);
+    const err = this._errorsById && this._errorsById[id];
+    const draft = this._draftsById && this._draftsById[id];
+    const openManual = !!(this._openPanelById && this._openPanelById[id]);
+    if (!busy && !err && !draft && !openManual) return '';
+    if (busy) {
+      return '<div class="tv-review-panel"><p class="muted">🤖 正在結合公開來源與既有研究卡／Thesis 產出查證草稿（不會自動寫入，不做估值或買賣建議）…</p></div>';
+    }
+    const statusSuggestion = draft?.suggestedStatus || 'UNKNOWN';
+    const statusTone = statusSuggestion === 'SUPPORTED'
+      ? 'it-badge-positive'
+      : (statusSuggestion === 'CHALLENGED' || statusSuggestion === 'CHANGED' ? 'it-badge-warning' : 'it-badge-neutral');
+    const ev = draft?.evidence || {};
+    const classes = ['FACT', 'ESTIMATE', 'INFERENCE', 'UNKNOWN'];
+    const evHtml = draft
+      ? `<div class="tv-evidence-grid">${classes.map(cls => {
+          const rows = Array.isArray(ev[cls]) ? ev[cls] : [];
+          const body = rows.length ? rows.map(r => `<li>${this.escapeHtml(r)}</li>`).join('') : '<li class="muted">—</li>';
+          return `<div class="tv-ev-col"><span class="evidence-class-${cls.toLowerCase()}">${cls}</span><ul>${body}</ul></div>`;
+        }).join('')}</div>`
+      : '';
+    const sources = Array.isArray(draft?.sources) ? draft.sources : [];
+    const srcHtml = sources.length
+      ? `<div class="tv-sources-block"><span class="today-meta-label">公開查核來源</span><ul class="tv-sources-list">${sources.map(s => {
+          const label = this.escapeHtml([s.source, s.title, s.date].filter(Boolean).join(' · '));
+          return s.url
+            ? `<li><a href="${this.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${label}</a></li>`
+            : `<li>${label}</li>`;
+        }).join('')}</ul></div>`
+      : '';
+    const defaultEvRef = sources.length ? (sources[0].url || sources[0].title || sources[0].source || '') : '';
+    const hasLink = !!String(item.researchRef || '').trim();
+
+    return `<div class="tv-review-panel" data-check-review-panel="1">
+      <div class="tv-review-head">
+        <div class="today-card-badges">
+          ${draft
+            ? `<span class="it-badge ${statusTone}">AI 建議：${this.escapeHtml(statusSuggestion)}</span><span class="it-badge it-badge-neutral">唯讀草稿 · 須人工確認寫入</span>`
+            : '<span class="it-badge it-badge-info">手動寫入 Assessment（非買賣建議）</span>'}
+        </div>
+        <button type="button" data-check-dismiss-panel="1" data-check-id="${this.escapeHtml(id)}">收合</button>
+      </div>
+      ${err ? `<p class="tv-review-error-msg">${this.escapeHtml(err)}</p>` : ''}
+      ${draft?.summary ? `<p class="tv-review-summary">${this.escapeHtml(draft.summary)}</p>` : ''}
+      ${evHtml}
+      ${srcHtml}
+      ${draft?.recommendedNextStep ? `<p class="today-card-sub muted"><b>建議下一步：</b>${this.escapeHtml(draft.recommendedNextStep)}</p>` : ''}
+      <div class="tv-inline-form">
+        ${!hasLink ? '<p class="tv-link-warn">⚠️ 寫入 Assessment 前請先點上方「Link 研究卡」連結既有 Research Card。</p>' : ''}
+        <div class="tv-assess-row">
+          <label class="today-status-label">Assessment 判定
+            <select data-assess-status-select="1">
+              ${['UNKNOWN', 'SUPPORTED', 'CHALLENGED', 'CHANGED'].map(st =>
+                `<option value="${st}"${st === statusSuggestion ? ' selected' : ''}>${st}</option>`
+              ).join('')}
+            </select>
+          </label>
+          <label class="mr-block-label tv-flex-1">Evidence Ref（可選，來源連結或簡述）
+            <input type="text" data-assess-evidence-input="1" value="${this.escapeHtml(defaultEvRef)}" placeholder="例如：公開法說／新聞連結">
+          </label>
+        </div>
+        <label class="mr-block-label">Assessment 紀錄（禁止 BUY/SELL/ADD/EXIT，這不是交易指令）
+          <textarea data-assess-note-input="1" rows="2" placeholder="輸入你的判斷摘要…">${this.escapeHtml(draft?.suggestedNote || '')}</textarea>
+        </label>
+        <div class="tv-inline-actions">
+          <button type="button" class="mr-btn-primary" data-check-confirm-assess="1" data-check-id="${this.escapeHtml(id)}">確認寫入 Assessment</button>
+          <button type="button" class="mr-btn-secondary" data-check-dismiss-panel="1" data-check-id="${this.escapeHtml(id)}">取消</button>
+        </div>
+      </div>
+    </div>`;
   },
 
   async render(container) {
@@ -341,6 +457,7 @@ const InvestmentCheck = {
     const triggerText = String(item.triggerTitle || item.triggerEventRef || '').trim();
     const showTrigger = triggerText && !questionText.includes(triggerText);
     const createdDate = String(item.createdAt || '').slice(0, 10) || '--';
+    const busy = !!(this._busyById && this._busyById[item.id]);
     return `<article class="investment-check-card" data-check-id="${this.escapeHtml(item.id)}">
       <div class="today-card-head">
         <div class="today-card-badges">
@@ -360,11 +477,13 @@ const InvestmentCheck = {
         <label class="today-status-label">狀態
           <select data-check-status="1" data-check-id="${this.escapeHtml(item.id)}">${options}</select>
         </label>
+        <button type="button" class="tv-btn-ai" data-check-ai-verify="1" data-check-id="${this.escapeHtml(item.id)}"${busy ? ' disabled' : ''}>${busy ? '查證中…' : '🤖 AI 查證草稿'}</button>
         <button type="button" data-check-link="1" data-check-id="${this.escapeHtml(item.id)}">Link 研究卡</button>
         <button type="button" data-check-to-queue="1" data-check-id="${this.escapeHtml(item.id)}">進 Research Queue</button>
         <button type="button" data-check-assess="1" data-check-id="${this.escapeHtml(item.id)}">寫入 Assessment</button>
         <button type="button" data-check-close="1" data-check-id="${this.escapeHtml(item.id)}">結束</button>
       </div>
+      ${this.renderReviewPanel(item)}
     </article>`;
   }
 };

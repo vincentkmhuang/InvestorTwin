@@ -864,6 +864,85 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   font-size: var(--it-text-sm);
 }
 
+/* Today Workbench AI Quick-Verify Inline Panels (D-014) */
+.tv-btn-ai {
+  border-color: var(--it-accent-primary-border) !important;
+  background: var(--it-accent-primary-soft) !important;
+  color: var(--it-accent-primary) !important;
+  font-weight: 600 !important;
+}
+.tv-btn-ai:hover:not(:disabled) { background: var(--it-status-info-bg) !important; }
+.tv-btn-ai:disabled { opacity: .6; cursor: wait; }
+.tv-review-panel {
+  margin-top: var(--it-space-3);
+  padding: var(--it-space-3) 14px;
+  background: var(--it-bg-surface);
+  border: 1px solid var(--it-accent-primary-border);
+  border-left: 3px solid var(--it-accent-primary);
+  border-radius: var(--it-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tv-review-error {
+  border-color: var(--it-status-danger-border);
+  border-left-color: var(--it-status-danger);
+  background: var(--it-status-danger-bg);
+  color: var(--it-status-danger);
+}
+.tv-review-error-msg { margin: 0; font-size: var(--it-text-sm); color: var(--it-status-danger); }
+.tv-review-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tv-review-summary { margin: 0; font-size: var(--it-text-sm); line-height: 1.6; color: var(--it-text-primary); }
+.tv-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.tv-ev-col {
+  padding: 8px 10px;
+  background: var(--it-bg-canvas);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: var(--it-radius-sm);
+  font-size: var(--it-text-xs);
+  min-width: 0;
+}
+.tv-ev-col ul { margin: 4px 0 0; padding-left: 16px; color: var(--it-text-secondary); }
+.tv-ev-col li { margin: 2px 0; cursor: default; }
+.tv-sources-block { font-size: var(--it-text-xs); }
+.tv-sources-list { margin: 4px 0 0; padding-left: 18px; }
+.tv-sources-list li { margin: 2px 0; cursor: default; }
+.tv-sources-list a { color: var(--it-accent-primary); text-decoration: none; }
+.tv-sources-list a:hover { text-decoration: underline; }
+.tv-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--it-border-subtle);
+}
+.tv-inline-form textarea,
+.tv-inline-form input[type="text"],
+.tv-inline-form select {
+  padding: 7px 9px;
+  border: 1px solid var(--it-border-strong);
+  border-radius: var(--it-radius-sm);
+  background: var(--it-bg-surface);
+  color: var(--it-text-primary);
+  font-size: var(--it-text-sm);
+  max-width: 100%;
+}
+.tv-assess-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.tv-flex-1 { flex: 1; min-width: 200px; }
+.tv-inline-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tv-link-warn {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: var(--it-radius-sm);
+  background: var(--it-status-warning-bg);
+  color: var(--it-status-warning);
+  font-size: var(--it-text-xs);
+}
+
 /* ==========================================================================
    AI Research, Valuation & Earnings Review Workflows (Unified Tokens)
    ========================================================================== */
@@ -1914,6 +1993,7 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   #brief.morning-brief,
   .brief-focus-grid,
   .today-meta-grid,
+  .tv-evidence-grid,
   .meaning-change-evidence-grid,
   .rc-two-col,
   .ic-kpi-grid,
