@@ -78,7 +78,25 @@ BUILTIN_CATALOG: list[dict[str, str]] = [
 ]
 
 
-def _http_get_json(url: str, timeout: int = 12):
+def _create_ssl_context() -> ssl.SSLContext:
+    """Create verified TLS context compatible with Taiwan TWCA/TWSE/TPEx certs on Python 3.13+."""
+    ctx = ssl.create_default_context()
+    # Python 3.13+/OpenSSL 3.5 enables VERIFY_X509_STRICT by default, which rejects
+    # valid TWSE/TPEx certs missing the Subject Key Identifier extension.
+    ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
+    return ctx
+
+
+def _is_stock_or_etf_code(code: str) -> bool:
+    """Accept 4-digit TW stocks (e.g. 2330, 6188) and ETFs (0050, 00878, 00631L), excluding warrants."""
+    if re.match(r"^[1-9][0-9]{3}$", code):
+        return True
+    if re.match(r"^00[0-9]{2,4}[A-Z]?$", code):
+        return True
+    return False
+
+
+def _http_get_json(url: str, timeout: int = 15):
     req = urllib.request.Request(
         url,
         headers={
@@ -86,7 +104,7 @@ def _http_get_json(url: str, timeout: int = 12):
             "Accept": "application/json",
         },
     )
-    ctx = ssl.create_default_context()
+    ctx = _create_ssl_context()
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
         raw = resp.read().decode("utf-8-sig", errors="replace")
         return json.loads(raw)
@@ -119,21 +137,21 @@ def _fetch_live_catalog() -> list[dict[str, str]]:
                     continue
                 code = str(row.get("Code") or "").strip().upper()
                 name = str(row.get("Name") or "").strip()
-                if code and name and re.match(r"^[0-9A-Z]{4,6}$", code):
+                if code and name and _is_stock_or_etf_code(code):
                     merged[code] = _with_yahoo_symbol({"ticker": code, "name": name, "market": "TWSE"})
     except Exception:
         pass
 
     # 2. Official TPEx OpenAPI
     try:
-        tpex_rows = _http_get_json(TPEX_OPENAPI_URL, timeout=12)
+        tpex_rows = _http_get_json(TPEX_OPENAPI_URL, timeout=15)
         if isinstance(tpex_rows, list):
             for row in tpex_rows:
                 if not isinstance(row, dict):
                     continue
                 code = str(row.get("SecuritiesCompanyCode") or "").strip().upper()
                 name = str(row.get("CompanyName") or "").strip()
-                if code and name and re.match(r"^[0-9A-Z]{4,6}$", code):
+                if code and name and _is_stock_or_etf_code(code):
                     merged[code] = _with_yahoo_symbol({"ticker": code, "name": name, "market": "OTC"})
     except Exception:
         pass

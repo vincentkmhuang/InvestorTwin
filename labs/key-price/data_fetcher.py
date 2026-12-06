@@ -32,6 +32,7 @@ def _http_get_json(url: str, timeout: int = 15):
         },
     )
     ctx = ssl.create_default_context()
+    ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
         raw = resp.read().decode("utf-8-sig", errors="replace")
         return json.loads(raw)
@@ -235,6 +236,8 @@ def fetch_stock_ohlcv(
                 cached = json.load(fh)
             fetched_ts = float(cached.get("fetchedAtEpoch") or 0)
             if isinstance(cached.get("bars"), list) and len(cached["bars"]) >= 30 and (time.time() - fetched_ts) < OHLCV_TTL_SECONDS:
+                if isinstance(cached.get("stock"), dict) and stock.get("name") and stock["name"] != ticker:
+                    cached["stock"]["name"] = stock["name"]
                 cached["fromCache"] = True
                 return cached
         except Exception:

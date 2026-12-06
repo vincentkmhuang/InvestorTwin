@@ -134,7 +134,25 @@ class KeyPriceHandler(BaseHTTPRequestHandler):
 
         if path == "/api/recent":
             store = _load_notes_store()
-            return self._send_json({"ok": True, "recent": store.get("recent") or []})
+            recent = []
+            for item in (store.get("recent") or []):
+                if not isinstance(item, dict):
+                    continue
+                tk = str(item.get("ticker") or "").strip().upper()
+                nm = str(item.get("name") or tk).strip()
+                if tk and nm == tk:
+                    try:
+                        matched = search_stocks(tk, limit=1)
+                        if matched and matched[0]["ticker"] == tk:
+                            nm = matched[0]["name"]
+                    except Exception:
+                        pass
+                recent.append({
+                    "ticker": tk,
+                    "name": nm,
+                    "market": item.get("market") or "TWSE",
+                })
+            return self._send_json({"ok": True, "recent": recent})
 
         if path == "/api/notes":
             tk = str((qs.get("ticker") or [""])[0]).strip().upper()
