@@ -45,6 +45,15 @@ function Get-GitCommit($rootPath) {
   return 'unknown'
 }
 
+function Get-GitBuildDate($rootPath, $fallback) {
+  try {
+    $dt = git -C $rootPath log -1 --format=%cs 2>$null
+    if ($dt) { return $dt.Trim() }
+  } catch {}
+  if ($fallback) { return [string]$fallback }
+  return 'unknown'
+}
+
 function Get-Utf8NoBom {
   return New-Object System.Text.UTF8Encoding $false
 }
@@ -2626,14 +2635,15 @@ while ($listener.IsListening) {
     if ($localPath -eq '/api/version' -and $method -eq 'GET') {
       $versionPath = Join-Path $root 'data\version.json'
       $info = if (Test-Path $versionPath) {
-        Get-Content $versionPath -Raw | ConvertFrom-Json
+        Read-Utf8Json $versionPath
       } else {
-        [PSCustomObject]@{ version = '0.0.4'; sprint = '002'; build = 'unknown' }
+        [PSCustomObject]@{ version = '2.0.0'; sprint = 'Phase 3'; build = 'unknown' }
       }
+      $response.Headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
       Send-Json $response @{
         version = $info.version
         sprint = $info.sprint
-        build = $info.build
+        build = (Get-GitBuildDate $root $info.build)
         commit = (Get-GitCommit $root)
       }
     }

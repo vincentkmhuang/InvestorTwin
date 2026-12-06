@@ -259,23 +259,24 @@ async function renderTodayQueueStrip() {
 }
 
 async function loadVersionInfo() {
+  const bust = '?t=' + Date.now();
   try {
-    const res = await fetch('/api/version');
+    const res = await fetch('/api/version' + bust, { cache: 'no-store' });
     if (res.ok) {
       const info = await res.json();
-      document.getElementById('version').textContent = info.version;
-      document.getElementById('sprint').textContent = info.sprint;
-      document.getElementById('build').textContent = info.build;
-      document.getElementById('commit').textContent = info.commit;
+      document.getElementById('version').textContent = info.version || '--';
+      document.getElementById('sprint').textContent = info.sprint || '--';
+      document.getElementById('build').textContent = info.build || '--';
+      document.getElementById('commit').textContent = info.commit || '--';
       return;
     }
   } catch (_) {}
 
-  const fallback = await fetch('data/version.json').then(r => r.json()).catch(() => null);
+  const fallback = await fetch('data/version.json' + bust, { cache: 'no-store' }).then(r => r.json()).catch(() => null);
   if (fallback) {
-    document.getElementById('version').textContent = fallback.version;
-    document.getElementById('sprint').textContent = fallback.sprint;
-    document.getElementById('build').textContent = fallback.build;
+    document.getElementById('version').textContent = fallback.version || '--';
+    document.getElementById('sprint').textContent = fallback.sprint || '--';
+    document.getElementById('build').textContent = fallback.build || '--';
     document.getElementById('commit').textContent = '--';
   }
 }
