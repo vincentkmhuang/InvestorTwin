@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Key Price Lab — 台股關鍵價位分析原型（PL-03）</title>
+  <link rel="stylesheet" href="/style.css?v=1">
+</head>
+<body>
+  <header class="kp-topbar">
+    <div class="kp-brand">
+      <span class="kp-logo">📐</span>
+      <div>
+        <h1>Key Price Lab｜台股關鍵價位觀察模組</h1>
+        <p class="kp-sub">獨立原型（PL-03 · Port 8777）· 100% 確定性數學計算 · 僅作價位觀察，不構成買賣建議</p>
+      </div>
+    </div>
+    <div class="kp-topbar-right">
+      <span class="kp-pill kp-pill-neutral">獨立於 Investor Twin</span>
+    </div>
+  </header>
+
+  <main class="kp-main">
+    <section class="kp-card kp-search-card">
+      <form id="kpSearchForm" class="kp-search-row" autocomplete="off">
+        <div class="kp-input-wrap">
+          <input id="kpQueryInput" type="text" placeholder="輸入台股股號或公司簡稱（例如：2330、台積電、3324、雙鴻、3363、上詮）" aria-label="台股股號或公司簡稱">
+          <div id="kpSuggestBox" class="kp-suggest-box" style="display:none"></div>
+        </div>
+        <div class="kp-win-toggle" role="group" aria-label="資料期間">
+          <button type="button" class="kp-win-btn" data-win="6m">近半年（6M）</button>
+          <button type="button" class="kp-win-btn active" data-win="1y">近一年（1Y）</button>
+        </div>
+        <button type="submit" id="kpAnalyzeBtn" class="kp-btn-primary">分析關鍵價位</button>
+        <button type="button" id="kpRefreshBtn" class="kp-btn-secondary" title="略過本機快取重新抓取最新日K">重抓日K</button>
+      </form>
+      <div class="kp-quick-row">
+        <span class="kp-quick-label">快速點選：</span>
+        <div id="kpQuickChips" class="kp-quick-chips"></div>
+      </div>
+      <div id="kpStatusBar" class="kp-status" style="display:none"></div>
+    </section>
+
+    <div id="kpResultRoot" style="display:none">
+      <section class="kp-card kp-hero-card">
+        <div class="kp-hero-head">
+          <div>
+            <div class="kp-hero-title-row">
+              <span id="kpTickerBadge" class="kp-ticker-badge kp-num">--</span>
+              <h2 id="kpStockName">--</h2>
+              <span id="kpMarketBadge" class="kp-pill kp-pill-info">--</span>
+              <span id="kpWindowBadge" class="kp-pill kp-pill-neutral">--</span>
+            </div>
+            <p id="kpSourceMeta" class="kp-meta"></p>
+          </div>
+          <div class="kp-price-box">
+            <div class="kp-price-main kp-num" id="kpClosePrice">--</div>
+            <div class="kp-price-delta kp-num" id="kpDayDelta">--</div>
+          </div>
+        </div>
+
+        <div id="kpSignalsStrip" class="kp-signals-strip"></div>
+        <div id="kpKpiGrid" class="kp-kpi-grid"></div>
+      </section>
+
+      <section class="kp-card kp-chart-card">
+        <div class="kp-section-head">
+          <div>
+            <h3>日 K 線 × 關鍵價位帶 × 右側成交量分布（Volume Profile）</h3>
+            <p class="kp-meta">台股慣例紅漲綠跌 · 滑鼠移至 K 線可檢視每日開高低收量與均線數值</p>
+          </div>
+          <div class="kp-layer-toggles">
+            <label><input type="checkbox" id="tgZones" checked> 關鍵價位帶</label>
+            <label><input type="checkbox" id="tgBB" checked> 布林 ±2σ</label>
+            <label><input type="checkbox" id="tgMA20" checked> 月線 (MA20)</label>
+            <label><input type="checkbox" id="tgMA60" checked> 季線 (MA60)</label>
+            <label><input type="checkbox" id="tgMA240" checked> 年線 (MA240)</label>
+            <label><input type="checkbox" id="tgVP" checked> 成交量分布</label>
+          </div>
+        </div>
+        <div class="kp-chart-wrap" id="kpChartWrap">
+          <div id="kpTooltip" class="kp-tooltip" style="display:none"></div>
+          <svg id="kpChartSvg" class="kp-chart-svg" viewBox="0 0 1120 460" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+      </section>
+
+      <section class="kp-card kp-zones-card">
+        <div class="kp-section-head">
+          <div>
+            <h3>關鍵價位帶與數學依據理由（多重匯聚排序）</h3>
+            <p class="kp-meta">合併相近 ±2.6% 因子（歷史成交密集區、波段高低、月／季／年線、週線布林 ±2σ、未回補缺口、突破／跌破前高前低）</p>
+          </div>
+          <span class="kp-pill kp-pill-neutral">Impact ≠ Recommendation</span>
+        </div>
+        <div id="kpZonesList" class="kp-zones-list"></div>
+      </section>
+
+      <section class="kp-card kp-detail-card">
+        <div class="kp-section-head">
+          <h3>均線穿越與前高／前低結構檢核明細</h3>
+        </div>
+        <div id="kpStructureDetails" class="kp-struct-grid"></div>
+      </section>
+
+      <section class="kp-card kp-notes-card">
+        <div class="kp-section-head">
+          <div>
+            <h3>我的觀察驗證筆記（僅存本機 _notes/）</h3>
+            <p class="kp-meta">記錄未來幾週這檔股票在關鍵價位帶的實際反應，供日後評估整合進 Investor Twin 參考</p>
+          </div>
+        </div>
+        <div class="kp-note-form">
+          <textarea id="kpNoteInput" rows="2" placeholder="記錄你的價位觀察、支撐壓力驗證心得..."></textarea>
+          <button type="button" id="kpSaveNoteBtn" class="kp-btn-primary">儲存觀察筆記</button>
+        </div>
+        <ul id="kpNotesList" class="kp-notes-list"></ul>
+      </section>
+    </div>
+  </main>
+
+  <script src="/app.js?v=1"></script>
+</body>
+</html>

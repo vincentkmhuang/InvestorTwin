@@ -50,3 +50,7 @@ data/candidate-gate.json
 data/opportunity-radar.json
 data/theses/*.json
 !data/theses/schema.json
+
+# Standalone Key Price Lab local caches & personal observation notes (local-only per D-007)
+labs/key-price/_cache/
+labs/key-price/_notes/
