@@ -3,8 +3,8 @@
 > **治理位階**：本文件從屬於 [Investor Twin Handbook V2.0](Investor%20Twin%20Handbook%20V2.0.md)，作為跨對話的**唯一現況總帳**。
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
-- **最後更新**：2026-12-05
-- **目前專案階段**：Phase 2 — Morning Brief 穩定運行中；三大金融研究決策工作流（Market Research、Model Builder 含 `.xlsx` 匯出、Earnings Reviewer）全套 Phase A+B 均已實戰驗證並上線
+- **最後更新**：2026-12-06
+- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線，Morning Brief 已完成 3+1 金融專精技能整合（Rev A8+，D-013）
 
 ---
 
@@ -24,6 +24,7 @@
 | **D-010** | 2026-12-05 | Anthropic Earnings Reviewer 整合方案（方案 C） | 採分階段漸進整合（方案 C）：於 `workflows/earnings-review/` 建立 1 份主控 `earnings-orchestrator.md` 與 2 份核心技能（`earnings-call-forensics`、`thesis-trigger-check`），100% 直接複用既有 `model-audit` 與 `scripts/model-builder-engine.py`；支援公開來源查核＋使用者可選貼上本機法說逐字稿（無逐字稿標 `[NO_TRANSCRIPT]`，嚴守 D-004）；所有差異計算與估值 Before/After 漂移交由確定性腳本 `scripts/earnings-review-engine.py`；草稿落於本機 `research/_earnings_drafts/`（受 D-007 保護）。Phase A 以雙鴻（3324）2026 Q3 財報與法說進行首次實戰覆盤。 | 生效中 |
 | **D-011** | 2026-12-05 | Anthropic Valuation Reviewer 處置決議（方案 A — Parking Lot） | 依 Handbook 11.4 Feature Gate 決議**暫不整合，整組移入 Parking Lot**。理由：其原始架構約 80% 屬私募基金中後台（GP/LP、Waterfall、ASC 820 未上市核算，違反 Handbook 4.5 與個人投資者定位），約 10% 已由既有 `model-audit` 與 `earnings-review` 涵蓋。僅留存兩項概念（跨個案過期估值檢查、Decision History 報酬歸因學習）備查，待未來正式啟動 `💼 投資組合` 頁面與 Phase 4 Parking Lot Review 時再回頭評估。 | Parking Lot（不重複討論） |
 | **D-012** | 2026-12-05 | 前端設計系統 V1.0 與市場慣例漲跌色 | 建立 `docs/design-system.md` 與 `style.css` 統一 `:root` Design Tokens（淺灰白工作檯 `#F8FAFC`、純白卡片 `#FFFFFF`、細邊框 `#E2E8F0`、微陰影、等寬數字 `tabular-nums`、跨裝置防溢出與窄螢幕自適應）；市場漲跌色採「**依市場慣例**」原則：台股（`data-market="tw"`）紅漲綠跌，美股／國際指標（`data-market="intl"`）綠漲紅跌，與風險／稽核／證據語意色清楚分離。 | 生效中 |
+| **D-013** | 2026-12-06 | Morning Brief 整合 Anthropic 金融 Agent Skills（方案 A — Rev A8+） | 採方案 A，在既有 Rev A8 晨報管線之上導入 3+1 項本土化金融技能規格書（`workflows/morning-brief/skills/`）：`coverage-pulse`（承接 `morning-note`，徹底移除 Trade Ideas）、`catalyst-linker`（承接 `catalyst-calendar`）、`thesis-signal-detector`（承接 `thesis-tracker` 唯讀偵測層，嚴禁自動改寫 Thesis）與條件式 `earnings-preview-trigger`（承接 `earnings-preview`，僅在持股／追蹤個案未來 7 天內有財報／法說／關鍵營收時觸發）。管線唯讀讀取本機 `data/portfolio.json`、`data/investment-cases.json` 與 `data/theses/*.json`，嚴禁干擾台／美前五大頭條排序。 | 生效中 |
 
 ---
 
@@ -91,3 +92,9 @@
   - **核心／衛星視覺分群與頂部總覽**：建立 `js/portfolio-ui.js`，頂部提供 4 格總覽 KPI（總持股市值、Core 8–10 年／Satellite 3–5 年雙色配置條、依市場慣例著色之未實現損益與報酬率、投資個案覆蓋率）；支援「核心／衛星分組（預設）」「僅看核心」「僅看衛星」「依產業類別分組」四種檢視模式，並附帶「追蹤中投資個案（尚未列入持股）」對照表。
   - **固定表頭＋首欄固定＋窄螢幕橫向捲動保護**：持股明細表以 `<colgroup>` 精準分配 10 欄比例並強制 `table-layout: fixed`、`tabular-nums` 右對齊、`position: sticky` 固定表頭與首欄（標的／代號），外層包覆平滑觸控捲動容器與窄螢幕滑動提示，確保透過手機或縮小視窗經 Tailscale 連線檢視時零跑版。
   - **驗證**：新增並通過 `tests/p2-122-portfolio-review-audit.py`（含 `serve.ps1` PowerShell AST 零語法錯誤檢查，連同 `p2-106`、`p2-110`、`p2-112`–`p2-121`、`015-thesis-layer.ps1` 全 14 項檢核 PASS）。
+
+### 階段七：Morning Brief 金融專精技能升級（方案 A — Rev A8+，2026-12-06 完成落地與驗收）
+- [x] **決策 D-013（2026-12-06）**：拍板採用方案 A，建立 `workflows/morning-brief/`（`README.md`＋4 份 `SKILL.md`：`coverage-pulse`、`catalyst-linker`、`thesis-signal-detector`、`earnings-preview-trigger`），嚴守 Detect ≠ Decide、Impact ≠ Recommendation 與本機檔案唯讀邊界。
+- [x] **升級 AI 晨報管線（`scripts/generate-morning-brief-ai.py`）**：新增唯讀載入器自動讀入本機 `data/portfolio.json`（若有）、`data/investment-cases.json`、`data/theses/*.json` 與 `workflows/morning-brief/skills/*/SKILL.md`；內建決定性後置護欄（強制過濾幻覺 ID、強制 7 日條件前瞻門檻、強制 Kill Criteria 訊號標記 `evidenceClass: "INFERENCE"`、全欄位報牌詞彙淨化與 `todayFingerprint` 去重鍵），100% 向下相容既有每日 08:00 排程。
+- [x] **升級 Morning Brief 前端渲染（`js/data-engine.js`、`style.css`、`index.html`）**：`Today's 3 Things` 支援標的代號、假設訊號／Kill Criteria 警示徽章與「檢視投資個案／開啟研究卡」直達鍵；「後續應注意事項」支援標的標籤、假設檢驗點（`檢驗假設`）與 7 日內條件式「📋 財報／法說前瞻必看指標」區塊。
+- [x] **驗證**：新增並通過端到端離線驗收 `tests/p2-123-morning-brief-financial-skills.py`（連同 `p2-110`、`p2-112`–`p2-122` 與 `015-thesis-layer.ps1` 全 14 項檢核 PASS，且唯讀檔案雜湊零變動）。

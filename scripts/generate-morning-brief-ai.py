@@ -34,8 +34,18 @@ GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 TAIPEI_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 UNSOURCED_LABEL = "[UNSOURCED]"
-REVA8_SPEC_LABEL = "每日財經新聞統整指令（Rev A8｜AI 即時搜尋增強）"
+REVA8_SPEC_LABEL = "每日財經新聞統整指令（Rev A8+｜AI 搜尋＋個人覆蓋偵測）"
 REVA8_DISCLAIMER = "本報告僅供財經資訊整理，不構成任何投資建議。"
+
+BRIEF_SKILLS = (
+    "coverage-pulse",
+    "catalyst-linker",
+    "thesis-signal-detector",
+    "earnings-preview-trigger",
+)
+VALID_SIGNAL_TYPES = ("coverage_pulse", "thesis_signal", "kill_criteria_alert", "research_update")
+VALID_THESIS_SIGNALS = ("SUPPORTING", "CHALLENGING", "KILL_WATCH", "INFO")
+EARNINGS_PREVIEW_MAX_DAYS = 7
 
 MARKET_TABLE_SPEC = (
     ("Dow", "道瓊工業指數"),
@@ -163,6 +173,129 @@ def load_investor_watch(root):
     return out[:6]
 
 
+def load_portfolio_holdings(root):
+    """Read-only loader for local personal holdings (data/portfolio.json, gitignored)."""
+    raw = load_json(os.path.join(root, "data", "portfolio.json"), {})
+    items = raw.get("items") if isinstance(raw, dict) else []
+    out = []
+    for row in items or []:
+        if not isinstance(row, dict):
+            continue
+        ticker = str(row.get("ticker") or "").strip().upper()
+        name = str(row.get("name") or "").strip()
+        if not ticker and not name:
+            continue
+        tier = "satellite" if str(row.get("tier") or "").strip().lower() == "satellite" else "core"
+        out.append({
+            "ticker": ticker,
+            "name": name or ticker,
+            "tier": tier,
+            "market": "intl" if str(row.get("market") or "").strip().lower() in ("intl", "us") else "tw",
+            "category": str(row.get("category") or "").strip(),
+            "caseId": str(row.get("caseId") or "").strip() or None,
+        })
+    return out[:30]
+
+
+def load_investment_cases(root):
+    """Read-only loader for local Investment Cases (toBeVerified & killCriteria for Detect skills)."""
+    raw = load_json(os.path.join(root, "data", "investment-cases.json"), {})
+    cases = raw.get("cases") if isinstance(raw, dict) else []
+    out = []
+    for row in cases or []:
+        if not isinstance(row, dict):
+            continue
+        cid = str(row.get("id") or "").strip()
+        if not cid:
+            continue
+        comp = row.get("company") if isinstance(row.get("company"), dict) else {}
+        thesis = row.get("thesis") if isinstance(row.get("thesis"), dict) else {}
+        val = row.get("valuation") if isinstance(row.get("valuation"), dict) else {}
+        to_verify = []
+        for tv in (thesis.get("toBeVerified") or [])[:3]:
+            txt = tv.get("text") if isinstance(tv, dict) else tv
+            txt = str(txt or "").strip()
+            if txt:
+                to_verify.append(txt)
+        kills = [str(k).strip() for k in (thesis.get("killCriteria") or [])[:3] if str(k).strip()]
+        out.append({
+            "id": cid,
+            "title": str(row.get("title") or cid).strip(),
+            "ticker": str(comp.get("ticker") or "").strip().upper(),
+            "name": str(comp.get("name") or "").strip(),
+            "thesisId": str(row.get("thesisId") or "").strip() or None,
+            "researchIds": [str(r).strip() for r in (row.get("researchIds") or []) if str(r).strip()],
+            "currentPrice": val.get("currentPrice"),
+            "base": val.get("base"),
+            "buyUnder": val.get("buyUnder"),
+            "toBeVerified": to_verify,
+            "killCriteria": kills,
+        })
+    return out[:20]
+
+
+def load_theses(root):
+    """Read-only loader for local Thesis files under data/theses/*.json (excluding schema.json)."""
+    theses_dir = os.path.join(root, "data", "theses")
+    if not os.path.isdir(theses_dir):
+        return []
+    out = []
+    for path in sorted(glob.glob(os.path.join(theses_dir, "*.json"))):
+        if os.path.basename(path).lower() == "schema.json":
+            continue
+        row = load_json(path)
+        if not isinstance(row, dict):
+            continue
+        tid = str(row.get("thesisId") or os.path.splitext(os.path.basename(path))[0]).strip()
+        if not tid:
+            continue
+        inval = []
+        for item in (row.get("invalidationConditions") or row.get("killCriteria") or [])[:2]:
+            txt = item.get("text") if isinstance(item, dict) else item
+            txt = str(txt or "").strip()
+            if txt:
+                inval.append(txt)
+        out.append({
+            "thesisId": tid,
+            "title": str(row.get("title") or tid).strip(),
+            "status": str(row.get("status") or "").strip(),
+            "thesis": str(row.get("thesis") or "").strip(),
+            "invalidationConditions": inval,
+        })
+    return out[:15]
+
+
+def load_brief_skill_rules(root):
+    """Dynamically load condensed skill summaries from workflows/morning-brief/skills/*/SKILL.md."""
+    loaded = []
+    for name in BRIEF_SKILLS:
+        path = os.path.join(root, "workflows", "morning-brief", "skills", name, "SKILL.md")
+        if not os.path.isfile(path):
+            continue
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        desc_m = re.search(r"^description:\s*(.+)$", text, flags=re.M)
+        desc = desc_m.group(1).strip() if desc_m else name
+        loaded.append({"name": name, "description": desc})
+    return loaded
+
+
+def days_between_ymd(start_ymd, end_ymd):
+    """Return integer (end - start) in days, or None if either date is unparseable."""
+    m1 = re.search(r"(\d{4}-\d{2}-\d{2})", str(start_ymd or ""))
+    m2 = re.search(r"(\d{4}-\d{2}-\d{2})", str(end_ymd or ""))
+    if not m1 or not m2:
+        return None
+    try:
+        d1 = datetime.date.fromisoformat(m1.group(1))
+        d2 = datetime.date.fromisoformat(m2.group(1))
+        return (d2 - d1).days
+    except ValueError:
+        return None
+
+
 def load_local_evidence_snapshot(root):
     """Gather latest available numeric close per instrument from recent evidence runs."""
     runs_dir = os.path.join(root, "data", "evidence", "runs")
@@ -230,13 +363,51 @@ def load_local_news_context(root, limit=25):
     return items
 
 
-def build_stage1_prompt(brief_date, now_taipei_str, research_cards, watch_items, local_evidence, local_news):
+def build_stage1_prompt(
+    brief_date,
+    now_taipei_str,
+    research_cards,
+    watch_items,
+    local_evidence,
+    local_news,
+    portfolio_holdings=None,
+    investment_cases=None,
+    theses=None,
+    skill_rules=None,
+):
     cards_text = "\n".join(
         f"- [{c['id']}] {c['title']}：{c['investmentThesis']}（核心問題：{' / '.join(c['questions'][:2])}）"
         for c in research_cards
     ) or "（目前無研究卡）"
 
     watch_text = "\n".join(f"- {w}" for w in watch_items) or "（目前無額外觀察事項）"
+
+    holdings_text = "\n".join(
+        f"- [{h['tier'].upper()}] {h['ticker']} {h['name']}（{h['category'] or '未分類'}"
+        + (f"，連結個案：{h['caseId']}" if h.get("caseId") else "")
+        + "）"
+        for h in (portfolio_holdings or [])
+    ) or "（目前本機尚無已記錄持股）"
+
+    cases_lines = []
+    for c in (investment_cases or []):
+        verify_str = "；".join(c.get("toBeVerified") or []) or "無"
+        kill_str = "；".join(c.get("killCriteria") or []) or "無"
+        cases_lines.append(
+            f"- [{c['id']}] {c['ticker']} {c['name']}（thesisId={c.get('thesisId') or '無'}）"
+            f"｜待驗證：{verify_str}｜Kill Criteria：{kill_str}"
+        )
+    cases_text = "\n".join(cases_lines) or "（目前無追蹤投資個案）"
+
+    theses_text = "\n".join(
+        f"- [{t['thesisId']}] {t['title']}（status={t['status']}）：{t['thesis']}"
+        + (f"｜失效條件：{'；'.join(t['invalidationConditions'])}" if t.get("invalidationConditions") else "")
+        for t in (theses or [])
+    ) or "（目前無獨立 Thesis）"
+
+    skills_text = "\n".join(
+        f"- `{s['name']}`：{s['description']}" for s in (skill_rules or [])
+    ) or "（標準 Rev A8 模式）"
 
     ev_lines = []
     for k in ("DJI", "SPX", "Nasdaq", "SOX", "TAIEX", "WTI", "Brent", "Bitcoin", "US10Y", "VIX"):
@@ -252,7 +423,7 @@ def build_stage1_prompt(brief_date, now_taipei_str, research_cards, watch_items,
 
     return f"""請作為資深買方市場研究員（Senior Market Research Associate），為個人投資決策支援系統 Investor Twin 產出今日（{brief_date}，台北時間 {now_taipei_str}）的每日財經早報。
 
-請立即啟動即時搜尋工具（Google Search）蒐集過去 24 小時（及最近一個完整交易日）全球與台灣股市財經數據與重點新聞，並嚴格遵守以下護欄與六大步驟，以繁體中文完整輸出。
+請立即啟動即時搜尋工具（Google Search）蒐集過去 24 小時（及最近一個完整交易日）全球與台灣股市財經數據與重點新聞，並嚴格遵守以下護欄、外掛金融技能規則與六大步驟，以繁體中文完整輸出。
 
 ### 核心執行護欄（Guardrails）
 1. **外部資料隔離與多來源核對**：
@@ -262,15 +433,24 @@ def build_stage1_prompt(brief_date, now_taipei_str, research_cards, watch_items,
 2. **強制溯源與 `[UNSOURCED]` 標記**：
    - 每一個指數、商品價格、殖利率與漲跌幅都必須來自即時搜尋結果（或經核實的本機官方數據），並明確標註「實際資料時間（收盤日或盤中時間）」與「主要來源媒體／機構」。
    - 若找不到最近一個完整交易日收盤價或最新可用報價，**嚴禁推估、內插或沿用舊記憶**，必須明確標記 `[UNSOURCED]` 並簡述原因。
-3. **投資憲法（Impact ≠ Recommendation）**：
-   - 嚴禁輸出買賣建議（不可出現建議買進／賣出／加碼／減碼／目標價）。所有分析僅作客觀影響判讀與觀察方向。
-   - 嚴格區分已知事實與推論。
+3. **投資憲法（Detect ≠ Decide｜Impact ≠ Recommendation）**：
+   - 嚴禁輸出買賣建議（不可出現建議買進／賣出／加碼／減碼／交易點子 Trade Ideas）。所有分析僅作客觀影響判讀與觀察方向。
+   - 嚴格區分已知事實（FACT）與推論（INFERENCE）；任何假設挑戰或 Kill Criteria 預警皆為待人工查證之推論，不代表自動改寫 Thesis。
 
-### 投資人背景（僅供「研究卡關聯標註」與「Today's 3 Things」參考，嚴禁干擾前五大市場頭條排序）
-- 投資定位：成長型＋左側交易；台股為主、美股為輔；排除無營收公司、興櫃／未上市、一般 KY 股（例外：臻鼎-KY、中租-KY）。
-- 使用者目前進行中的研究卡片（僅在當日真正具市場影響力的頭條剛好涉及時標註對應 id；**切勿為了湊研究卡而把冷門訊息硬塞進前五大**）：
+### 啟用的 Morning Brief 金融專精技能（workflows/morning-brief/skills/）
+{skills_text}
+
+### 投資人覆蓋清單（唯讀參考：僅供 `Today's 3 Things`、`後續應注意事項` 催化劑標註與條件式 7 日財報前瞻使用，**嚴禁干擾台灣／全球前五大頭條排序**）
+- 投資定位：成長型＋左側交易；台股為主、美股為輔；核心持股（Core 8–10 年）／衛星持股（Satellite 3–5 年）；排除無營收公司、興櫃／未上市、一般 KY 股（例外：臻鼎-KY、中租-KY）。
+- **個人核心／衛星持股（Portfolio Holdings）**：
+{holdings_text}
+- **追蹤投資個案（Investment Cases，含待驗證問題與 Kill Criteria）**：
+{cases_text}
+- **既有投資假設（Theses）**：
+{theses_text}
+- **進行中的研究卡片（Research Cards）**：
 {cards_text}
-- 使用者待驗證觀察疑問（Investor Watch — **這些只是尚未證實的個人疑問／UNKNOWN，絕非既成事實**）：
+- **待驗證觀察疑問（Investor Watch — 這些只是尚未證實的個人疑問／UNKNOWN，絕非既成事實）**：
 {watch_text}
   ⚠️ **嚴格紅線**：除非即時 Google 搜尋找到**兩家以上獨立主流權威媒體（如 Reuters、Bloomberg、WSJ、CNBC、中央社、經濟日報）於過去 48 小時內證實該事件確實發生**，否則**嚴禁**將 Investor Watch 內的疑問寫成已發生新聞，也**嚴禁**列入前五大新聞或 Today's 3 Things。
 
@@ -283,7 +463,7 @@ def build_stage1_prompt(brief_date, now_taipei_str, research_cards, watch_items,
 
 ---
 
-### 六大輸出步驟（請嚴格依序完整輸出，全繁體中文，完全比照資深買方早報 Rev A8 水準）
+### 六大輸出步驟（請嚴格依序完整輸出，全繁體中文，完全比照資深買方早報 Rev A8+ 水準）
 
 #### 第一步：市場核心摘要
 - 以一段話（約 100–150 字）總結過去 24 小時的市場主軸、關鍵催化劑與資金情緒。
@@ -319,25 +499,39 @@ def build_stage1_prompt(brief_date, now_taipei_str, research_cards, watch_items,
 - **嚴格限定過去 24–48 小時內**全球股市、科技巨頭、總經與地緣政治最具市場影響力的 5 則頭條（依市場重要性排序，例如大型併購、科技巨頭財報／產品／漲跌幅、重大央行／政策事件）。
 - 每則包含：標題、一句話事件總結、對全球資產／供應鏈的潛在影響、來源媒體、日期時間，以及是否實質關聯到上述研究卡 id（無關則填 null）。
 
-#### 第六步：後續應注意事項（未來 5–10 天事件與風險燈號）
-- **僅列出日期在 `{brief_date}`（含今日）之後的未來 5–10 天**重要財報、央行會議／官員談話或關鍵經濟數據（ISM、ADP、非農 NFP、CPI、FOMC、OPEC+ 等），**嚴禁列入已經過去的日期**，並依日期由近到遠排序。
-- 每項標註風險燈號（🔴 高風險 / 🟡 中風險 / 🟢 低風險）、日期、來源與為什麼值得注意。
-- 附上 1 句精簡觀察提醒（非買賣建議）。
-- 若過去 48 小時經主流媒體證實的新事件中，確實有足以「支持、挑戰或改變」使用者 4 張研究卡核心假設的進展，另列出 0–3 項「今日對我的投資意義變化」（若無實質新證據請誠實留空 0 項，嚴禁硬湊或把未證實疑問當事實）。
+#### 第六步：後續應注意事項（未來 5–10 天催化劑）＋ Today's 3 Things（覆蓋標的與假設預警）
+1. **後續應注意事項（Catalyst Linker ＋ 條件式 7 日前瞻）**：
+   - **僅列出日期在 `{brief_date}`（含今日）之後的未來 5–10 天**重要財報、法說會、月營收截止日、央行會議或關鍵經濟數據，**嚴禁列入已經過去的日期**，並依日期由近到遠排序。
+   - 每項標註風險燈號（🔴 高風險 / 🟡 中風險 / 🟢 低風險）、日期、來源與為什麼值得注意。
+   - 若事件直接關聯上述**個人持股、追蹤投資個案或 Thesis**，請明確標註對應的 `ticker` / `caseId` / `thesisId` / `researchId` 以及 1 句具體的「**假設檢驗點**」。
+   - **條件式 7 日前瞻（Earnings Preview Trigger）**：僅當事件落在未來 **7 天內**且涉及上述持股或追蹤投資個案的「財報、法說會或關鍵月營收」時，額外列出 **2–4 條必看檢驗指標**（優先取自該個案的 `toBeVerified` 與 `killCriteria`，嚴禁捏造外資共識預估）；若無則完全省略。
+   - 附上 1 句精簡觀察提醒（非買賣建議）。
+2. **Today's 3 Things（Coverage Pulse ＋ Thesis Signal Detector）**：
+   - 僅當過去 48 小時經主流媒體證實的新事件中，確實涉及**個人持股、追蹤投資個案、研究卡核心假設或疑似觸及 Kill Criteria** 時，列出 **0–3 項**（無實質新證據請誠實留空 0 項，嚴禁硬湊或把未證實疑問當事實）。
+   - 每項明確標註：訊號類型（`coverage_pulse` / `thesis_signal` / `kill_criteria_alert` / `research_update`）、假設方向（`SUPPORTING` / `CHALLENGING` / `KILL_WATCH` / `INFO`）、關聯 `ticker` / `caseId` / `thesisId` / `researchId`，以及 1 句非交易性的建議下一步動作（例如「進今日工作台建立 Investment Check」或「啟動季報覆盤」）。
 """
 
 
-def build_stage2_prompt(brief_date, grounded_report, valid_research_ids):
+def build_stage2_prompt(
+    brief_date,
+    grounded_report,
+    valid_research_ids,
+    valid_case_ids=None,
+    valid_thesis_ids=None,
+):
     ids_csv = ", ".join(valid_research_ids) if valid_research_ids else "none"
+    case_ids_csv = ", ".join(valid_case_ids) if valid_case_ids else "none"
+    thesis_ids_csv = ", ".join(valid_thesis_ids) if valid_thesis_ids else "none"
     return f"""請將下方「已查核的每日早報全文（Single Source of Truth）」嚴格轉換為單一合法 JSON 物件。
 
 ### 嚴格規則
 1. **禁止捏造或修改任何數字、日期與來源**：所有數值、漲跌幅、時間、新聞標題與來源必須 100% 忠實取自下方早報全文。若全文標記 `[UNSOURCED]` 或缺失，請在對應欄位填 `"[UNSOURCED]"`。
-2. **嚴禁輸出買賣建議詞彙**（如建議買進、賣出、加碼、減碼）。
+2. **嚴禁輸出買賣建議詞彙**（如建議買進、賣出、加碼、減碼、Trade Idea）。
 3. `marketTable` 必須嚴格包含以下 10 個 id（依序）：`Dow`, `S&P 500`, `Nasdaq`, `SOX`, `TAIEX`, `WTI`, `Brent`, `Gold`, `Bitcoin`, `US10Y`。
-4. `researchId` 僅能填寫 [{ids_csv}] 之一或 `null`；若無實質關聯請填 `null`。
+4. `researchId` 僅能填寫 [{ids_csv}] 之一或 `null`；`caseId` 僅能填寫 [{case_ids_csv}] 之一或 `null`；`thesisId` 僅能填寫 [{thesis_ids_csv}] 之一或 `null`。無關聯一律填 `null`。
 5. `riskLevel` 僅能填寫 `"high"`、`"medium"` 或 `"low"`。
-6. 僅輸出純 JSON（無 Markdown 包裹、無多餘說明文字）。
+6. `upcomingEvents[].previewCheckpoints` 僅在該事件關聯個人持股／投資個案且屬於未來 7 天內之財報／法說／關鍵營收時才可填入 2–4 條字串；否則一律填 `[]`。
+7. 僅輸出純 JSON（無 Markdown 包裹、無多餘說明文字）。
 
 ### JSON Schema
 {{
@@ -393,15 +587,27 @@ def build_stage2_prompt(brief_date, grounded_report, valid_research_ids):
       "riskLevel": "high",
       "eventType": "central_bank | macro_release | earnings | policy | geopolitics | market_event",
       "source": "來源機構／媒體",
-      "whyItMatters": "為什麼值得注意"
+      "whyItMatters": "為什麼值得注意",
+      "ticker": null,
+      "caseId": null,
+      "researchId": null,
+      "thesisId": null,
+      "linkedVerifyPoint": null,
+      "previewCheckpoints": []
     }}
   ],
   "watchReminder": "一句精簡觀察提醒（非買賣建議）",
   "today3Things": [
     {{
-      "title": "僅當真正影響研究卡核心假設時填入（0到3項，無則留空陣列）",
-      "whyItMatters": "與研究卡假設的具體關聯",
-      "researchId": null
+      "title": "僅當真正影響持股／個案／研究卡假設時填入（0到3項，無則留空陣列）",
+      "whyItMatters": "與持股、個案或 Thesis 假設的具體關聯",
+      "signalType": "coverage_pulse | thesis_signal | kill_criteria_alert | research_update",
+      "thesisSignal": "SUPPORTING | CHALLENGING | KILL_WATCH | INFO",
+      "ticker": null,
+      "caseId": null,
+      "thesisId": null,
+      "researchId": null,
+      "nextAction": "非交易性下一步觀察／查證動作"
     }}
   ]
 }}
@@ -581,6 +787,18 @@ def load_opportunity_radar(root):
 def build_canonical_brief_from_ai(ai_data, brief_date, model, grounding_sources, root, valid_research_ids):
     eval_guard = load_eval_guard()
     valid_ids = set(valid_research_ids)
+    holdings = load_portfolio_holdings(root)
+    cases = load_investment_cases(root)
+    theses = load_theses(root)
+    skill_rules = load_brief_skill_rules(root)
+    valid_case_ids = {c["id"] for c in cases}
+    valid_thesis_ids = {t["thesisId"] for t in theses}
+    known_tickers = {
+        tk for tk in (
+            [h.get("ticker") for h in holdings]
+            + [c.get("ticker") for c in cases]
+        ) if tk
+    }
 
     core_summary = sanitize_no_recommendation(
         clean_field(ai_data.get("marketCoreSummary"), "今日市場核心摘要暫缺。"),
@@ -730,6 +948,50 @@ def build_canonical_brief_from_ai(ai_data, brief_date, model, grounding_sources,
             "kind": "calendar-event",
             "dateStatus": "confirmed" if when != UNSOURCED_LABEL else "unconfirmed",
         }
+        ev_case = row.get("caseId")
+        ev_case = str(ev_case).strip() if isinstance(ev_case, str) and str(ev_case).strip() in valid_case_ids else None
+        ev_rid = row.get("researchId")
+        ev_rid = str(ev_rid).strip() if isinstance(ev_rid, str) and str(ev_rid).strip() in valid_ids else None
+        ev_tid = row.get("thesisId")
+        ev_tid = str(ev_tid).strip() if isinstance(ev_tid, str) and str(ev_tid).strip() in valid_thesis_ids else None
+        ev_tk = str(row.get("ticker") or "").strip().upper() or None
+        if ev_tk and known_tickers and ev_tk not in known_tickers:
+            ev_tk = None
+        if ev_case and not ev_tk:
+            matched_c = next((c for c in cases if c["id"] == ev_case), None)
+            if matched_c and matched_c.get("ticker"):
+                ev_tk = matched_c["ticker"]
+        verify_pt = sanitize_no_recommendation(clean_field(row.get("linkedVerifyPoint"), ""), eval_guard)
+        if ev_case:
+            item_obj["caseId"] = ev_case
+        if ev_rid:
+            item_obj["researchId"] = ev_rid
+        if ev_tid:
+            item_obj["thesisId"] = ev_tid
+        if ev_tk:
+            item_obj["ticker"] = ev_tk
+        if verify_pt and not is_unsourced(verify_pt):
+            item_obj["linkedVerifyPoint"] = verify_pt
+
+        # Conditional 7-day Earnings Preview Trigger gate:
+        # Only attach previewCheckpoints when event is linked to personal coverage AND 0 <= daysAhead <= 7.
+        days_ahead = days_between_ymd(brief_date, when)
+        raw_previews = row.get("previewCheckpoints") if isinstance(row.get("previewCheckpoints"), list) else []
+        if (
+            raw_previews
+            and (ev_case or ev_tk)
+            and days_ahead is not None
+            and 0 <= days_ahead <= EARNINGS_PREVIEW_MAX_DAYS
+        ):
+            clean_previews = []
+            for p in raw_previews[:4]:
+                pt = sanitize_no_recommendation(clean_field(p, ""), eval_guard)
+                if pt and not is_unsourced(pt):
+                    clean_previews.append(pt)
+            if clean_previews:
+                item_obj["previewCheckpoints"] = clean_previews
+                item_obj["previewDaysAhead"] = days_ahead
+
         upcoming_rev.append(item_obj)
         upcoming_canon.append(item_obj)
     upcoming_rev.sort(key=lambda x: (x.get("when") == UNSOURCED_LABEL, str(x.get("when") or "")))
@@ -740,7 +1002,7 @@ def build_canonical_brief_from_ai(ai_data, brief_date, model, grounding_sources,
         eval_guard,
     )
 
-    # Normalize Today's 3 Things (strictly 0-3 thesis-relevant items)
+    # Normalize Today's 3 Things (strictly 0-3 coverage/thesis-relevant items)
     today3 = []
     for row in (ai_data.get("today3Things") or [])[:3]:
         if not isinstance(row, dict):
@@ -751,11 +1013,45 @@ def build_canonical_brief_from_ai(ai_data, brief_date, model, grounding_sources,
         why = sanitize_no_recommendation(clean_field(row.get("whyItMatters"), ""), eval_guard)
         rid = row.get("researchId")
         rid = str(rid).strip() if isinstance(rid, str) and str(rid).strip() in valid_ids else None
-        today3.append({
+        cid = row.get("caseId")
+        cid = str(cid).strip() if isinstance(cid, str) and str(cid).strip() in valid_case_ids else None
+        tid = row.get("thesisId")
+        tid = str(tid).strip() if isinstance(tid, str) and str(tid).strip() in valid_thesis_ids else None
+        tk = str(row.get("ticker") or "").strip().upper() or None
+        if tk and known_tickers and tk not in known_tickers:
+            tk = None
+        if cid and not tk:
+            matched_c = next((c for c in cases if c["id"] == cid), None)
+            if matched_c and matched_c.get("ticker"):
+                tk = matched_c["ticker"]
+        sig_type = str(row.get("signalType") or "").strip().lower()
+        sig_type = sig_type if sig_type in VALID_SIGNAL_TYPES else None
+        th_sig = str(row.get("thesisSignal") or "").strip().upper()
+        th_sig = th_sig if th_sig in VALID_THESIS_SIGNALS else None
+        next_act = sanitize_no_recommendation(clean_field(row.get("nextAction"), ""), eval_guard)
+
+        fp_parts = [p for p in (tk, cid, rid, title[:48]) if p]
+        t_obj = {
             "title": title,
             "whyItMatters": why,
             "researchId": rid,
-        })
+            "todayFingerprint": "|".join(fp_parts).lower(),
+        }
+        if cid:
+            t_obj["caseId"] = cid
+        if tid:
+            t_obj["thesisId"] = tid
+        if tk:
+            t_obj["ticker"] = tk
+        if sig_type:
+            t_obj["signalType"] = sig_type
+        if th_sig:
+            t_obj["thesisSignal"] = th_sig
+            # Constitution H4: thesis/kill-criteria alerts are INFERENCE until human verification
+            t_obj["evidenceClass"] = "INFERENCE"
+        if next_act and not is_unsourced(next_act):
+            t_obj["nextAction"] = next_act
+        today3.append(t_obj)
 
     # Executive Summary = concise top 3 signals derived from Rev A8 core summary + top headlines
     exec_lines = [core_summary]
@@ -784,6 +1080,13 @@ def build_canonical_brief_from_ai(ai_data, brief_date, model, grounding_sources,
             "groundingSourceCount": len(grounding_sources),
             "groundingSources": grounding_sources,
             "missingMarketCount": len(missing_names),
+            "skillsApplied": [s["name"] for s in skill_rules] or list(BRIEF_SKILLS),
+            "coverageStats": {
+                "holdingsCount": len(holdings),
+                "casesCount": len(cases),
+                "thesesCount": len(theses),
+                "researchCardsCount": len(valid_ids),
+            },
         },
         "executiveSummary": "\n\n".join(exec_lines),
         "macroDecisionLens": macro_lens,
@@ -891,10 +1194,25 @@ def main(argv):
         watch_items = load_investor_watch(root)
         local_evidence = load_local_evidence_snapshot(root)
         local_news = load_local_news_context(root)
+        portfolio_holdings = load_portfolio_holdings(root)
+        investment_cases = load_investment_cases(root)
+        theses = load_theses(root)
+        skill_rules = load_brief_skill_rules(root)
+        valid_case_ids = [c["id"] for c in investment_cases]
+        valid_thesis_ids = [t["thesisId"] for t in theses]
 
         # Stage 1: Grounded live research with Google Search
         prompt1 = build_stage1_prompt(
-            brief_date, now_tw_str, research_cards, watch_items, local_evidence, local_news
+            brief_date,
+            now_tw_str,
+            research_cards,
+            watch_items,
+            local_evidence,
+            local_news,
+            portfolio_holdings=portfolio_holdings,
+            investment_cases=investment_cases,
+            theses=theses,
+            skill_rules=skill_rules,
         )
         body1 = {
             "contents": [{"role": "user", "parts": [{"text": prompt1}]}],
@@ -910,7 +1228,13 @@ def main(argv):
             return 1
 
         # Stage 2: Strict structured JSON extraction from Stage 1 Single Source of Truth
-        prompt2 = build_stage2_prompt(brief_date, grounded_report, valid_research_ids)
+        prompt2 = build_stage2_prompt(
+            brief_date,
+            grounded_report,
+            valid_research_ids,
+            valid_case_ids=valid_case_ids,
+            valid_thesis_ids=valid_thesis_ids,
+        )
         body2 = {
             "contents": [{"role": "user", "parts": [{"text": prompt2}]}],
             "generationConfig": {

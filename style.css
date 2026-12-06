@@ -470,6 +470,25 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
 .brief-today-evidence { color: var(--it-text-muted); font-size: var(--it-text-xs); }
 .brief-today-evidence-list { margin-top: 2px; }
 .brief-today-next { font-weight: 600; color: var(--it-text-primary); padding-top: 6px; border-top: 1px solid var(--it-border-subtle); }
+.brief-today-card-danger {
+  border-left-color: var(--it-status-danger);
+  border-color: var(--it-status-danger-border);
+  background: var(--it-status-danger-bg);
+}
+.brief-signal-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 2px; }
+.brief-card-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.brief-card-links .reva8-research-pill { margin-left: 0; }
+.brief-verify-row { font-size: var(--it-text-sm); line-height: 1.5; color: var(--it-text-primary); margin-top: 4px; }
+.brief-preview-box {
+  margin-top: 8px;
+  padding: 9px 11px;
+  background: var(--it-accent-primary-soft);
+  border: 1px solid var(--it-accent-primary-border);
+  border-radius: var(--it-radius-sm);
+}
+.brief-preview-title { font-size: var(--it-text-xs); font-weight: 700; color: var(--it-accent-primary); margin-bottom: 4px; }
+.brief-preview-list { margin: 0; padding-left: 18px; font-size: var(--it-text-xs); line-height: 1.5; color: var(--it-text-body); }
+.brief-preview-list li { margin: 2px 0; cursor: default; }
 
 /* Market Cards & Rev A8 10-Indicator Table */
 .morning-market { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--it-space-2); }

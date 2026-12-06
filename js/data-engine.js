@@ -700,7 +700,7 @@ const DataEngine = {
     });
   },
 
-  renderRevA2Upcoming(data) {
+  renderRevA2Upcoming(data, onOpenResearch) {
     const listEl = document.getElementById('morningRevA2Upcoming');
     if (!listEl) return;
     listEl.innerHTML = '';
@@ -749,11 +749,41 @@ const DataEngine = {
         dateBadge.textContent = whenVal;
         titleEl.appendChild(dateBadge);
       }
+      if (item.ticker) {
+        const tk = document.createElement('span');
+        tk.className = 'it-badge rc-badge-ticker it-num brief-event-date';
+        tk.textContent = String(item.ticker);
+        titleEl.appendChild(tk);
+      }
       titleEl.appendChild(document.createTextNode(this.reva2Display(item.title)));
       li.appendChild(titleEl);
       const meta = document.createElement('div');
       meta.className = 'reva2-upcoming-meta';
       meta.textContent = '來源：' + this.reva2Display(item.source);
+      if (item.caseId) {
+        const caseBtn = document.createElement('button');
+        caseBtn.type = 'button';
+        caseBtn.className = 'reva8-research-pill';
+        caseBtn.textContent = '關聯個案：' + item.caseId + ' →';
+        caseBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          if (typeof openInvestmentCase === 'function') openInvestmentCase(item.caseId);
+        };
+        meta.appendChild(document.createTextNode(' '));
+        meta.appendChild(caseBtn);
+      }
+      if (item.researchId) {
+        const resBtn = document.createElement('button');
+        resBtn.type = 'button';
+        resBtn.className = 'reva8-research-pill';
+        resBtn.textContent = '研究卡：' + item.researchId;
+        resBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          if (typeof onOpenResearch === 'function') onOpenResearch(item.researchId);
+        };
+        meta.appendChild(document.createTextNode(' '));
+        meta.appendChild(resBtn);
+      }
       li.appendChild(meta);
       const why = this.reva2Display(item.whyItMatters);
       const whyEl = document.createElement('div');
@@ -764,6 +794,38 @@ const DataEngine = {
       whyEl.appendChild(whyTag);
       whyEl.appendChild(document.createTextNode(why));
       li.appendChild(whyEl);
+
+      if (item.linkedVerifyPoint) {
+        const verifyEl = document.createElement('div');
+        verifyEl.className = 'brief-verify-row';
+        const vTag = document.createElement('span');
+        vTag.className = 'brief-inline-tag brief-inline-tag-impact';
+        vTag.textContent = '檢驗假設';
+        verifyEl.appendChild(vTag);
+        verifyEl.appendChild(document.createTextNode(String(item.linkedVerifyPoint)));
+        li.appendChild(verifyEl);
+      }
+
+      if (Array.isArray(item.previewCheckpoints) && item.previewCheckpoints.length) {
+        const previewBox = document.createElement('div');
+        previewBox.className = 'brief-preview-box';
+        const pTitle = document.createElement('div');
+        pTitle.className = 'brief-preview-title';
+        const daysLabel = typeof item.previewDaysAhead === 'number'
+          ? `（${item.previewDaysAhead === 0 ? '今日' : `${item.previewDaysAhead} 天後`}）`
+          : '（7 日內）';
+        pTitle.textContent = `📋 財報／法說前瞻必看指標${daysLabel}`;
+        const ul = document.createElement('ul');
+        ul.className = 'brief-preview-list';
+        item.previewCheckpoints.forEach((pt) => {
+          const pli = document.createElement('li');
+          pli.textContent = String(pt);
+          ul.appendChild(pli);
+        });
+        previewBox.appendChild(pTitle);
+        previewBox.appendChild(ul);
+        li.appendChild(previewBox);
+      }
       listEl.appendChild(li);
     });
   },
@@ -788,7 +850,7 @@ const DataEngine = {
       '目前沒有足夠的全球新聞項目可列入前五則。',
       onOpenResearch
     );
-    this.renderRevA2Upcoming(brief);
+    this.renderRevA2Upcoming(brief, onOpenResearch);
   },
 
   collectMorningBriefResearchIds(data) {
@@ -1014,9 +1076,51 @@ const DataEngine = {
     return out.slice(0, 3);
   },
 
-  appendTodayAttentionCard(listEl, item) {
+  appendTodayAttentionCard(listEl, item, onOpenResearch) {
     const li = document.createElement('li');
-    li.className = 'morning-brief-static brief-today-card';
+    const thSig = typeof item === 'object' && item ? String(item.thesisSignal || '').toUpperCase() : '';
+    li.className = 'morning-brief-static brief-today-card'
+      + (thSig === 'KILL_WATCH' ? ' brief-today-card-danger' : '');
+
+    if (typeof item === 'object' && item && (item.ticker || thSig || item.signalType || item.evidenceClass)) {
+      const headBadges = document.createElement('div');
+      headBadges.className = 'brief-signal-head';
+      if (item.ticker) {
+        const tk = document.createElement('span');
+        tk.className = 'it-badge rc-badge-ticker it-num';
+        tk.textContent = String(item.ticker);
+        headBadges.appendChild(tk);
+      }
+      if (thSig === 'KILL_WATCH') {
+        const b = document.createElement('span');
+        b.className = 'it-badge it-badge-danger';
+        b.textContent = '⚠️ Kill Criteria 警戒 · 待查證';
+        headBadges.appendChild(b);
+      } else if (thSig === 'CHALLENGING') {
+        const b = document.createElement('span');
+        b.className = 'it-badge it-badge-warning';
+        b.textContent = '假設挑戰訊號 · 待查證';
+        headBadges.appendChild(b);
+      } else if (thSig === 'SUPPORTING') {
+        const b = document.createElement('span');
+        b.className = 'it-badge it-badge-positive';
+        b.textContent = '假設支持訊號';
+        headBadges.appendChild(b);
+      } else if (item.signalType === 'coverage_pulse') {
+        const b = document.createElement('span');
+        b.className = 'it-badge it-badge-info';
+        b.textContent = '持股／個案動態';
+        headBadges.appendChild(b);
+      }
+      if (item.evidenceClass) {
+        const evB = document.createElement('span');
+        evB.className = 'it-badge it-badge-neutral';
+        evB.textContent = String(item.evidenceClass);
+        headBadges.appendChild(evB);
+      }
+      if (headBadges.childNodes.length) li.appendChild(headBadges);
+    }
+
     const headline = document.createElement('div');
     headline.className = 'brief-today-headline';
     let title = '';
@@ -1075,6 +1179,35 @@ const DataEngine = {
       addRow('Evidence', evidenceLines.join('\n'), 'brief-today-evidence');
     }
     addRow('下一步', action || next, 'brief-today-next');
+
+    if (typeof item === 'object' && item && (item.caseId || item.researchId)) {
+      const links = document.createElement('div');
+      links.className = 'brief-card-links';
+      if (item.caseId) {
+        const cBtn = document.createElement('button');
+        cBtn.type = 'button';
+        cBtn.className = 'reva8-research-pill';
+        cBtn.textContent = '檢視投資個案：' + item.caseId + ' →';
+        cBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          if (typeof openInvestmentCase === 'function') openInvestmentCase(item.caseId);
+        };
+        links.appendChild(cBtn);
+      }
+      if (item.researchId) {
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button';
+        rBtn.className = 'reva8-research-pill';
+        rBtn.textContent = '開啟研究卡：' + item.researchId + ' →';
+        rBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          if (typeof onOpenResearch === 'function') onOpenResearch(item.researchId);
+        };
+        links.appendChild(rBtn);
+      }
+      li.appendChild(links);
+    }
+
     if (!headline.textContent.trim()) return;
     listEl.appendChild(li);
   },
@@ -1408,7 +1541,7 @@ const DataEngine = {
         listEl.appendChild(empty);
         return;
       }
-      deduped.forEach((item) => this.appendTodayAttentionCard(listEl, item));
+      deduped.forEach((item) => this.appendTodayAttentionCard(listEl, item, onItemClick));
     };
 
     const renderMarketTemperature = () => {
