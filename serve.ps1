@@ -87,6 +87,10 @@ function Invoke-TodayVerifyRunner($rootPath, [string[]]$argList) {
   return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-today-verify-ai.py' $argList
 }
 
+function Invoke-QueueScreenRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-queue-screen-ai.py' $argList
+}
+
 function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
@@ -3331,6 +3335,17 @@ while ($listener.IsListening) {
         if ($body.applyThesis -eq $true) { $runnerArgs += '--apply-thesis' }
         $res = Invoke-ModelBuilderRunner $root $runnerArgs
         Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/queue-screen/run' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $topicText = if ($body -and $body.topic) { ([string]$body.topic).Trim() } else { '' }
+      if (-not $topicText) {
+        Send-Json $response @{ ok = $false; error = 'missing_topic'; message = 'topic is required' } 400
+      } else {
+        $res = Invoke-QueueScreenRunner $root @('--topic', $topicText)
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
       }
     }
     elseif ($localPath -eq '/api/today-verify/check' -and $method -eq 'POST') {

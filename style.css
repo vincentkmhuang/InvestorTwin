@@ -1087,6 +1087,19 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   color: var(--it-text-primary);
   font-size: var(--it-text-sm);
 }
+.qs-panel { margin-bottom: var(--it-space-3); }
+.qs-flag-list { display: flex; flex-direction: column; gap: 6px; }
+.qs-flag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--it-bg-canvas);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: var(--it-radius-sm);
+  font-size: var(--it-text-xs);
+}
 
 .rc-card-grid {
   list-style: none;

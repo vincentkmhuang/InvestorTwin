@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-06
-- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線，Morning Brief（D-013）與今日工作台 AI 快速查證（D-014）均已落地並打通完整 Core Loop
+- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線；Anthropic 金融 Agent Skills 適配全套閉環完成（D-008 研究卡、D-009 估值建模、D-010 季報覆盤、D-013 晨報、D-014 今日工作台、D-015 研究佇列快篩）
 
 ---
 
@@ -26,6 +26,7 @@
 | **D-012** | 2026-12-05 | 前端設計系統 V1.0 與市場慣例漲跌色 | 建立 `docs/design-system.md` 與 `style.css` 統一 `:root` Design Tokens（淺灰白工作檯 `#F8FAFC`、純白卡片 `#FFFFFF`、細邊框 `#E2E8F0`、微陰影、等寬數字 `tabular-nums`、跨裝置防溢出與窄螢幕自適應）；市場漲跌色採「**依市場慣例**」原則：台股（`data-market="tw"`）紅漲綠跌，美股／國際指標（`data-market="intl"`）綠漲紅跌，與風險／稽核／證據語意色清楚分離。 | 生效中 |
 | **D-013** | 2026-12-06 | Morning Brief 整合 Anthropic 金融 Agent Skills（方案 A — Rev A8+） | 採方案 A，在既有 Rev A8 晨報管線之上導入 3+1 項本土化金融技能規格書（`workflows/morning-brief/skills/`）：`coverage-pulse`（承接 `morning-note`，徹底移除 Trade Ideas）、`catalyst-linker`（承接 `catalyst-calendar`）、`thesis-signal-detector`（承接 `thesis-tracker` 唯讀偵測層，嚴禁自動改寫 Thesis）與條件式 `earnings-preview-trigger`（承接 `earnings-preview`，僅在持股／追蹤個案未來 7 天內有財報／法說／關鍵營收時觸發）。管線唯讀讀取本機 `data/portfolio.json`、`data/investment-cases.json` 與 `data/theses/*.json`，嚴禁干擾台／美前五大頭條排序。 | 生效中 |
 | **D-014** | 2026-12-06 | 今日工作台整合 Anthropic 快速查證技能（方案 A — Quick Verify） | 採方案 A，於 `workflows/today-workbench/` 建立 2 份輕量快速查證技能規格書（`investment-check-verifier` 承接 `thesis-tracker` 查證層、`watch-evidence-scanner` 承接 `thesis/catalyst` 靜音追蹤層），搭配零相依腳本 `scripts/run-today-verify-ai.py` 與 `serve.ps1` 按需端點（`/api/today-verify/check`、`/api/today-verify/watch`）。嚴守強制 Human Gate（AI 僅產唯讀草稿於頁內審閱面板，取代原本連環 `window.prompt` 彈窗，須人工確認後才寫入）、四類證據分離、Quiet-by-Default 佐證門檻與零買賣建議／零自動估值紅線。 | 生效中 |
+| **D-015** | 2026-12-06 | 研究佇列整合 Anthropic 入列前快篩技能（方案 A — Pre-Queue DNA Screen） | 採方案 A，於 `workflows/research-queue/` 建立 `pre-queue-screen/SKILL.md`（承接 Anthropic `idea-generation` / `/screen`，100% 複用 `workflows/market-research/skills/dna-candidate-filter/SKILL.md`），搭配零相依腳本 `scripts/run-queue-screen-ai.py`、`serve.ps1` `POST /api/queue-screen/run` 與 `js/queue-screen-ui.js`。於入列前執行 30 秒 Investor DNA 4.3／4.5 資格把關（單一公司觸犯 4.5 硬排除強制 `REJECT`）、重複項檢查與 2–3 個核心研究問題定錨，經 Human Gate 確認後才加入佇列並同步帶入初始研究問題。 | 生效中 |
 
 ---
 
@@ -105,3 +106,9 @@
 - [x] **本機唯讀查證引擎與 API（`scripts/run-today-verify-ai.py`、`serve.ps1`）**：動態讀取 `SKILL.md` 與本機關聯研究卡／Thesis／投資個案，採兩段式 Gemini 公開搜尋＋結構化抽取（缺金鑰安全回退碼 10）；內建保守判定護欄（無 FACT/ESTIMATE 強制回落 `UNKNOWN`）、Watch 雙重佐證靜音門檻（無實質事實與來源強制 `KEEP_QUIET`）與嚴格去買賣建議淨化器；於 `serve.ps1` 掛接 `/api/today-verify/check`、`/api/today-verify/watch` 及 `POST /api/investor-watch` `updateVerification` 動作。
 - [x] **今日工作台頁內 Human Gate 審閱面板（`js/investment-check.js`、`js/investor-watch.js`、`style.css`、`index.html`）**：`Investment Check` 新增「🤖 AI 查證草稿」按鈕並以頁內四類證據＋可編輯 Assessment 審閱面板全面取代連環 `window.prompt`；`Investor Watch` 新增「🔍 AI 查核新證據」按鈕，呈現靜音／新證據候選摘要與一鍵寫入驗證備註／升級 Check 按鈕。
 - [x] **驗證**：新增並通過端到端離線驗收 `tests/p2-124-today-workbench-ai-verify.py`（連同 `p2-110`、`p2-112`–`p2-123` 與 `015-thesis-layer.ps1` 全 15 項檢核 PASS，且唯讀資料檔零變動、`serve.ps1` 語法零錯誤、`:root` 外零硬編碼色碼）。
+
+### 階段九：研究佇列 DNA 入列前快篩（方案 A — D-015，2026-12-06 完成收官落地與驗收）
+- [x] **決策 D-015（2026-12-06）**：拍板採用方案 A，建立 `workflows/research-queue/`（`README.md`、`skills/pre-queue-screen/SKILL.md`，100% 複用 `dna-candidate-filter`），完成 Anthropic 金融 Agent Skills 於 Investor Twin 全循環之最後一塊拼圖。
+- [x] **本機唯讀快篩引擎與 API（`scripts/run-queue-screen-ai.py`、`serve.ps1`）**：支援單一公司與產業主題雙模式，動態併讀 `pre-queue-screen` 與 `dna-candidate-filter` 規格書；內建決定性護欄（單一公司觸犯 Handbook 4.5 硬排除強制回傳 `REJECT`、本機既有研究卡／佇列重複比對、四類證據分離、去買賣建議淨化與缺金鑰安全回退碼 10）；於 `serve.ps1` 掛接 `POST /api/queue-screen/run`。
+- [x] **研究佇列頁內快篩審閱卡（`js/queue-screen-ui.js`、`index.html`、`app.js`、`style.css`）**：於研究佇列頂部新增「🧪 DNA 入列快篩」按鈕（保留原本「直接加入佇列」），展開頁內審閱卡呈現 `ADMIT / BORDERLINE / REJECT` 判定、候選標的 DNA 標記、四類證據與可編輯之研究卡標題／slug／核心研究問題；唯有使用者點選「確認加入佇列（並帶入研究問題）」才正式寫入。
+- [x] **驗證**：新增並通過端到端離線驗收 `tests/p2-125-research-queue-prescreen.py`（連同 `p2-110`、`p2-112`–`p2-124` 與 `015-thesis-layer.ps1` 全 16 項檢核 PASS，且 `data/research-queue.json` 唯讀雜湊零變動、`serve.ps1` 語法零錯誤、`:root` 外零硬編碼色碼）。

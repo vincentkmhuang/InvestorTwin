@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Investor Twin v0.5</title>
-<link rel="stylesheet" href="style.css?v=ds8"></head>
+<link rel="stylesheet" href="style.css?v=ds9"></head>
 <body>
 <aside>
 <h2>投資雙胞胎</h2>
@@ -225,9 +225,11 @@
 <span class="it-badge it-badge-info" id="queueCountBadge">0 項</span>
 </div>
 <div class="queue-add-bar">
-<input id="topic" type="text" placeholder="輸入新研究主題（例如：HVDC 電源架構）">
-<button type="button" class="mr-btn-primary" onclick="add()">加入佇列</button>
+<input id="topic" type="text" placeholder="輸入新研究主題或公司代號（例如：HVDC 電源架構、6805 富世達）">
+<button type="button" class="tv-btn-ai" id="queueScreenBtn">🧪 DNA 入列快篩</button>
+<button type="button" class="mr-btn-primary" onclick="add()">直接加入佇列</button>
 </div>
+<div id="queueScreenRoot"></div>
 <ul id="queueList" class="rc-card-grid"></ul>
 </section>
 <section class="box">
@@ -356,5 +358,6 @@
 <script src="js/model-builder-ui.js?v=p2mb1"></script>
 <script src="js/earnings-review-ui.js?v=p2er1"></script>
 <script src="js/portfolio-ui.js?v=ds6"></script>
-<script src="app.js?v=ds6"></script>
+<script src="js/queue-screen-ui.js?v=ds9"></script>
+<script src="app.js?v=ds9"></script>
 </main></body></html>

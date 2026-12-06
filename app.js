@@ -82,6 +82,9 @@ async function init() {
   if (typeof PortfolioUI !== 'undefined') {
     await PortfolioUI.init();
   }
+  if (typeof QueueScreenUI !== 'undefined') {
+    QueueScreenUI.init();
+  }
   applyingHistory = true;
   try {
     await restoreViewFromHash();
