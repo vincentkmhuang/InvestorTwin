@@ -3,6 +3,10 @@ const PortfolioUI = (() => {
   let updatedAt = null;
   let viewMode = 'tier'; // 'tier' | 'core' | 'satellite' | 'category'
   let editingId = null;
+  let healthReport = null;
+  let aiReviewReport = null;
+  let aiReviewLoading = false;
+  let aiReviewError = '';
 
   function esc(v) {
     return String(v ?? '')
@@ -133,6 +137,47 @@ const PortfolioUI = (() => {
     return holdings;
   }
 
+  async function loadHealth() {
+    try {
+      const res = await fetch('/api/portfolio/health?t=' + Date.now());
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok && data.health) {
+          healthReport = data.health;
+          return healthReport;
+        }
+      }
+    } catch (_) {}
+    return healthReport;
+  }
+
+  async function runAiReview() {
+    aiReviewLoading = true;
+    aiReviewError = '';
+    render();
+    try {
+      const res = await fetch('/api/portfolio/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.review) {
+        aiReviewError = data.message || '產生 AI 投組深度覆盤失敗，請確認本機 Gemini API Key。';
+      } else {
+        aiReviewReport = data.review;
+        if (data.review.deterministicHealth) {
+          healthReport = data.review.deterministicHealth;
+        }
+      }
+    } catch (err) {
+      aiReviewError = '無法連線至本機投組覆盤 API：' + (err?.message || String(err));
+    } finally {
+      aiReviewLoading = false;
+      render();
+    }
+  }
+
   async function post(payload) {
     try {
       const res = await fetch('/api/portfolio', {
@@ -216,6 +261,90 @@ const PortfolioUI = (() => {
           <span class="rc-kpi-sub">${rows.length ? '持股連結至 Investment Case' : `目前共有 ${cases.length} 筆追蹤個案可對照`}</span>
         </div>
       </div>
+    </section>`;
+  }
+
+  function renderHealthSection() {
+    const h = healthReport;
+    const statusMap = {
+      HEALTHY: { cls: 'it-badge it-badge-positive', label: 'HEALTHY｜體質穩定' },
+      WATCH_WARNINGS: { cls: 'reva8-risk-badge reva8-risk-medium', label: 'WATCH｜有偏移或待檢項' },
+      ACTION_NEEDED: { cls: 'reva8-risk-badge reva8-risk-high', label: 'ACTION｜高優先警示' }
+    };
+    const st = statusMap[h?.overallStatus] || { cls: 'it-badge it-badge-neutral', label: '待連線掃描' };
+    const cnt = h?.summaryCounts || {};
+    const alerts = Array.isArray(h?.alerts) ? h.alerts : [];
+
+    const pillsHtml = h ? `<div class="pf-health-pills">
+      <div class="pf-health-pill"><span class="muted">權重偏移 (±5%)</span><strong class="it-num">${cnt.driftCount ?? 0}</strong></div>
+      <div class="pf-health-pill"><span class="muted">未建案持股</span><strong class="it-num">${cnt.uncoveredCount ?? 0}</strong></div>
+      <div class="pf-health-pill"><span class="muted">&gt;90 天過期估值</span><strong class="it-num">${cnt.staleCasesCount ?? 0}</strong></div>
+      <div class="pf-health-pill"><span class="muted">Thesis 警示</span><strong class="it-num">${cnt.thesisAlertCount ?? 0}</strong></div>
+      <div class="pf-health-pill"><span class="muted">高優先風險</span><strong class="it-num">${cnt.highAlerts ?? 0}</strong></div>
+      <div class="pf-health-pill"><span class="muted">低於 Buy Under</span><strong class="it-num">${cnt.belowBuyUnderCount ?? 0}</strong></div>
+    </div>` : '<p class="muted">正在等待本機確定性體檢掃描（零 API 成本）...</p>';
+
+    let alertsHtml = '';
+    if (h) {
+      if (!alerts.length) {
+        alertsHtml = '<p class="pf-health-ok muted">目前持股與追蹤個案均無異常權重偏移、過期估值或模型稽核警示。</p>';
+      } else {
+        const sevCls = (s) => s === 'HIGH'
+          ? 'reva8-risk-badge reva8-risk-high'
+          : (s === 'MEDIUM' ? 'reva8-risk-badge reva8-risk-medium' : 'it-badge it-badge-info');
+        alertsHtml = `<ul class="pf-alert-list">${alerts.slice(0, 8).map(a => `<li class="pf-alert-row">
+          <div class="pf-alert-main">
+            <span class="${sevCls(a.severity)}">${esc(a.severity)} · ${esc(a.code)}</span>
+            <span class="pf-alert-msg">${esc(a.message)}</span>
+          </div>
+          ${a.caseId ? `<button type="button" class="pf-link-btn" data-pf-open-case="${esc(a.caseId)}">檢視個案 →</button>` : ''}
+        </li>`).join('')}</ul>`;
+      }
+    }
+
+    let aiHtml = '';
+    if (aiReviewLoading) {
+      aiHtml = '<div class="mr-status">正在依確定性數據執行隱性主題相關性與決策紀律覆盤（唯讀，不修改任何持股或個案）...</div>';
+    } else if (aiReviewError) {
+      aiHtml = `<div class="mr-status mr-status-error">${esc(aiReviewError)}</div>`;
+    } else if (aiReviewReport) {
+      const r = aiReviewReport;
+      const risks = Array.isArray(r.hiddenConcentrationRisks) ? r.hiddenConcentrationRisks : [];
+      const attrs = Array.isArray(r.decisionAttributionReviews) ? r.decisionAttributionReviews : [];
+      const acts = Array.isArray(r.priorityMaintenanceActions) ? r.priorityMaintenanceActions : [];
+      aiHtml = `<div class="pf-ai-review-panel" id="pfAiReviewPanel">
+        <div class="dm-head">
+          <strong>🧠 AI 投組深度覆盤報告（唯讀草稿 · asOf ${esc(r.asOf || '--')} · Impact ≠ Recommendation）</strong>
+          <button type="button" class="mr-btn-secondary" id="pfCloseAiReviewBtn">收合</button>
+        </div>
+        ${r.executiveSummary ? `<div class="dm-section"><div class="today-meta-label">全投組脈絡總覽</div><p class="dm-text">${esc(r.executiveSummary)}</p></div>` : ''}
+        ${risks.length ? `<div class="dm-section"><div class="today-meta-label">隱性主題與供應鏈相關性診斷</div><ul class="dm-list">${risks.map(x =>
+          `<li><strong>[${esc(x.evidenceClass || 'INFERENCE')}] ${esc(x.theme || '--')}</strong>（涉及：${esc((x.exposedTickers || []).join('、') || '--')}）— ${esc(x.rationale || '--')}</li>`
+        ).join('')}</ul></div>` : ''}
+        ${attrs.length ? `<div class="dm-section"><div class="today-meta-label">決策紀律歸因學習（D-011 收斂）</div><ul class="dm-list">${attrs.map(x =>
+          `<li><strong>${esc(x.ticker || '--')}</strong> · <em>${esc(x.verdict || '--')}</em> — ${esc(x.lesson || '--')}</li>`
+        ).join('')}</ul></div>` : ''}
+        ${acts.length ? `<div class="dm-section"><div class="today-meta-label">優先研究與估值維護清單（非買賣指令）</div><ul class="dm-list">${acts.map(x =>
+          `<li><strong>[${esc(x.priority || 'P1')}] ${esc(x.target || '--')}</strong>：${esc(x.action || '--')}（${esc(x.why || '--')}）</li>`
+        ).join('')}</ul></div>` : ''}
+      </div>`;
+    }
+
+    return `<section class="box pf-health-box" data-portfolio-health="1">
+      <div class="section-head-row">
+        <div>
+          <h3>🩺 投組健康、偏移與估值時效體檢</h3>
+          <p class="section-role muted">確定性零成本即時掃描（權重偏移／集中度／未建案／&gt;90 天過期估值）＋可選 AI 隱性風險與決策歸因覆盤</p>
+        </div>
+        <div class="section-head-right">
+          <span class="${st.cls}">${st.label}</span>
+          <button type="button" class="mr-btn-secondary" id="pfRefreshHealthBtn">重新掃描</button>
+          <button type="button" class="tv-btn-ai" id="pfRunAiReviewBtn"${aiReviewLoading ? ' disabled' : ''}>🧠 AI 投組深度覆盤</button>
+        </div>
+      </div>
+      ${pillsHtml}
+      ${alertsHtml}
+      ${aiHtml}
     </section>`;
   }
 
@@ -594,9 +723,32 @@ const PortfolioUI = (() => {
           return;
         }
         if (editingId === id) editingId = null;
+        await loadHealth();
         render(root);
       };
     });
+
+    const refreshHealthBtn = root.querySelector('#pfRefreshHealthBtn');
+    if (refreshHealthBtn) {
+      refreshHealthBtn.onclick = async () => {
+        await loadHealth();
+        render(root);
+      };
+    }
+
+    const aiReviewBtn = root.querySelector('#pfRunAiReviewBtn');
+    if (aiReviewBtn) {
+      aiReviewBtn.onclick = () => runAiReview();
+    }
+
+    const closeAiBtn = root.querySelector('#pfCloseAiReviewBtn');
+    if (closeAiBtn) {
+      closeAiBtn.onclick = () => {
+        aiReviewReport = null;
+        aiReviewError = '';
+        render(root);
+      };
+    }
 
     const cancelBtn = root.querySelector('#pfCancelEditBtn');
     if (cancelBtn) {
@@ -637,6 +789,7 @@ const PortfolioUI = (() => {
           return;
         }
         editingId = null;
+        await loadHealth();
         render(root);
       };
     }
@@ -648,6 +801,7 @@ const PortfolioUI = (() => {
     const { rows, totalMV, cases } = enrichHoldings();
     root.innerHTML =
       renderSummaryBar(rows, totalMV, cases) +
+      renderHealthSection() +
       renderEditorDrawer(cases) +
       renderToolbar() +
       renderGroups(rows, totalMV) +
@@ -657,8 +811,9 @@ const PortfolioUI = (() => {
 
   async function init() {
     await load();
+    await loadHealth();
     render();
   }
 
-  return { init, load, render };
+  return { init, load, loadHealth, render };
 })();

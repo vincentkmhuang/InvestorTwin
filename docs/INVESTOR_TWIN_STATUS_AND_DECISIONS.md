@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-06
-- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線；Anthropic 金融 Agent Skills 適配全套閉環完成（D-008／D-016 研究卡六技能工具箱、D-009／D-010／D-017 投資個案估值＋法說前瞻＋季報覆盤＋決策前總檢、D-013 晨報、D-014 今日工作台、D-015 研究佇列快篩）
+- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線；Anthropic 金融 Agent Skills 六大核心頁面全閉環收官完成（D-013 晨報、D-014 今日工作台、D-015 研究佇列、D-008／D-016 研究卡六技能、D-009／D-010／D-017 投資個案估值＋法說前瞻＋覆盤＋決策總檢、D-018 投資組合確定性體檢與決策歸因覆盤）
 
 ---
 
@@ -29,6 +29,7 @@
 | **D-015** | 2026-12-06 | 研究佇列整合 Anthropic 入列前快篩技能（方案 A — Pre-Queue DNA Screen） | 採方案 A，於 `workflows/research-queue/` 建立 `pre-queue-screen/SKILL.md`（承接 Anthropic `idea-generation` / `/screen`，100% 複用 `workflows/market-research/skills/dna-candidate-filter/SKILL.md`），搭配零相依腳本 `scripts/run-queue-screen-ai.py`、`serve.ps1` `POST /api/queue-screen/run` 與 `js/queue-screen-ui.js`。於入列前執行 30 秒 Investor DNA 4.3／4.5 資格把關（單一公司觸犯 4.5 硬排除強制 `REJECT`）、重複項檢查與 2–3 個核心研究問題定錨，經 Human Gate 確認後才加入佇列並同步帶入初始研究問題。 | 生效中 |
 | **D-016** | 2026-12-06 | 研究卡擴充兩項進階選用金融技能（方案 A — 6-Skill Toolbox） | 採方案 A，在不新增頁面與 API 路由的前提下，將既有 `workflows/market-research/` 擴充為「4 項預設核心技能＋2 項進階選用技能」之六技能工具箱：新增 `company-deep-dive`（改造自 Anthropic `/initiate`，深拆單公司商業模式／集中度／10 年資本配置／法說指引兌現度，徹底移除評級與目標價）與 `counter-thesis-audit`（改造自 `/thesis` 反證壓力測試＋PE `dd-checklist` 紅旗審計，專責魔鬼代言人 Bear Case Steelman、技術替代／二供風險、財務治理紅旗與可證偽 `Kill Criteria`）。預設仍只勾選原 4 項核心技能，按需於 Checkpoint 1 勾選啟用並延續本機草稿與 Human Gate 雙重檢查點。 | 生效中 |
 | **D-017** | 2026-12-06 | 投資個案補齊「法說事前前瞻＋決策前總檢」雙閉環（方案 A） | 採方案 A，零膨脹嵌入既有投資個案（`#cases`）介面：(1) 於 `workflows/earnings-review/` 新增 `earnings-preview-brief`（改造自 `/earnings-preview`），整合進既有季報覆盤工作流改為「事前前瞻（開獎前）／事後覆盤（開獎後）」雙模式切換，開獎前鎖定既有模型 Base/Buy Under 基準與 Pass/Warning/Kill 門檻防範事後諸葛偏誤；(2) 於 `workflows/model-builder/` 新增 `decision-memo-audit`（改造自 `ic-memo`／`investment-memo`，徹底去券商化），搭配嚴格唯讀腳本 `scripts/run-decision-memo-ai.py`（複用 `model-builder-engine.py` 執行確定性 `model-audit`、安全邊際位階與 >90 天時效把關，強制 `BLOCKED_FIX_MODEL / NEEDS_VERIFICATION / READY_FOR_HUMAN_DECISION` 門檻）與頁內 Human Gate 面板，可一鍵帶入草稿至 Decision / Position Playbook 表單（仍須人工確認儲存）。 | 生效中 |
+| **D-018** | 2026-12-06 | 投資組合整合「確定性健康體檢＋按需 AI 深度覆盤」（方案 A — 六頁收官） | 採方案 A，回收 D-011 備查之兩項跨個案概念，於 `workflows/portfolio-review/` 建立兩份規格書：`portfolio-health-drift`（改造自 `portfolio-rebalance`＋跨個案 >90 天過期估值掃描，100% 確定性零 API 成本計算權重偏移 ±5%、單股 ≥25%、單類別 ≥40%、衛星 >40%、未建案持股、model-audit CRITICAL、Thesis 警示與 Buy Under 位階）與 `portfolio-review-brief`（改造自 `client-review`＋`portfolio-monitoring`＋D-011 決策歸因學習，按需唯讀 AI 診斷隱性主題相關性、決策紀律歸因與優先維護清單）。明確排除美式 `tax-loss-harvesting`、401k/IRA/Estate、自動再平衡買賣單與 D-011 私募中後台。 | 生效中 |
 
 ---
 
@@ -126,3 +127,10 @@
 - [x] **法說事前前瞻模式（`earnings-preview-brief`）**：建立 `workflows/earnings-review/skills/earnings-preview-brief/SKILL.md`，擴充 `scripts/run-earnings-review-ai.py`（`--mode preview`、確定性讀算 `model-builder-engine.py` 鎖定 Base / Buy Under 基準、僅寫入本機 `research/_earnings_drafts/<id>-preview-<date>/`），於 `serve.ps1` 掛接 `POST /api/earnings-review/preview`，並於 `js/earnings-review-ui.js` 新增「事後覆盤／法說前瞻」雙模式切換。
 - [x] **決策前總檢與 Playbook 審查（`decision-memo-audit`）**：建立 `workflows/model-builder/skills/decision-memo-audit/SKILL.md` 與嚴格唯讀腳本 `scripts/run-decision-memo-ai.py`（複用 `model-builder-engine.py` 強制執行確定性 `model-audit`、Buy Under 位階、>90 天估值時效與 Playbook 完整度把關，AI 不得覆寫 `BLOCKED_FIX_MODEL` 判定），於 `serve.ps1` 掛接 `POST /api/decision-memo/run`，並透過 `js/decision-memo-ui.js` 與 `js/workflow-engine.js` 於投資個案詳情區內嵌「📝 產出決策前總檢草稿」頁內 Human Gate 面板（支援人工審閱後預填至 Decision / Playbook 表單，不自動寫入）。
 - [x] **驗證**：新增並通過端到端驗收 `tests/p2-127-investment-cases-preview-and-memo.py`（連同 `p2-110`、`p2-112`–`p2-126` 與 `015-thesis-layer.ps1` 全 18 項檢核 PASS，且 `serve.ps1` AST 零語法錯誤、唯讀資料雜湊零變動、`:root` 外零硬編碼色碼）。
+
+### 階段十二：投資組合「確定性健康體檢＋按需 AI 深度覆盤」（方案 A — D-018，2026-12-06 六頁全循環收官）
+- [x] **決策 D-018（2026-12-06）**：拍板採用方案 A，完成 Investor Twin 六大核心頁面之 Anthropic 金融技能最後一塊拼圖，同步回收 D-011 備查之「跨個案過期估值檢查」與「Decision History 歸因學習」。
+- [x] **規格書與明確邊界**：於 `workflows/portfolio-review/` 建立 `README.md`、`skills/portfolio-health-drift/SKILL.md` 與 `skills/portfolio-review-brief/SKILL.md`，明確排除美式稅損收割、退休／信託規劃、自動再平衡下單與 D-011 私募中後台。
+- [x] **確定性引擎、唯讀 AI 覆盤與 API**：建立零相依嚴格唯讀腳本 `scripts/run-portfolio-review-ai.py`（`--mode health` 零 API 成本秒算權重偏移、集中度、未建案、>90 天過期估值、`model-audit` 與 Buy Under 位階；`--mode review` 鎖定確定性數據執行隱性相關性與決策歸因覆盤並強制去買賣／再平衡詞彙）；於 `serve.ps1` 掛接 `GET /api/portfolio/health` 與 `POST /api/portfolio/review`。
+- [x] **投資組合介面整合**：升級 `js/portfolio-ui.js`、`style.css` 與 `index.html`，於總覽區下方自動呈現常駐「🩺 投組健康、偏移與估值時效體檢」卡（含 6 項統計指標、附直達個案按鈕之警示列）與按需「🧠 AI 投組深度覆盤」頁內唯讀面板。
+- [x] **驗證**：新增並通過端到端驗收 `tests/p2-128-portfolio-health-and-review.py`（連同 `p2-110`、`p2-112`–`p2-127` 與 `015-thesis-layer.ps1` 全 19 項檢核 PASS，並於真實本機資料實測正確抓出 `3363-glass-bridge` 113 天過期估值與 2 項 `model-audit` CRITICAL、`serve.ps1` 語法零錯誤、`:root` 外零硬編碼色碼）。

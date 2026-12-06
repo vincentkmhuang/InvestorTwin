@@ -95,6 +95,10 @@ function Invoke-DecisionMemoRunner($rootPath, [string[]]$argList) {
   return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-decision-memo-ai.py' $argList
 }
 
+function Invoke-PortfolioReviewRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-portfolio-review-ai.py' $argList
+}
+
 function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
@@ -2740,6 +2744,18 @@ while ($listener.IsListening) {
         if ($result.item) { $payload.item = $result.item }
         Send-Json $response ([PSCustomObject]$payload)
       }
+    }
+    elseif ($localPath -eq '/api/portfolio/health' -and $method -eq 'GET') {
+      $res = Invoke-PortfolioReviewRunner $root @('--mode', 'health')
+      Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 500 })
+    }
+    elseif ($localPath -eq '/api/portfolio/review' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $runnerArgs = @('--mode', 'review')
+      if ($body -and $body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+      $res = Invoke-PortfolioReviewRunner $root $runnerArgs
+      $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+      Send-Json $response $res.payload $status
     }
     elseif ($localPath -eq '/api/investor-watch' -and $method -eq 'GET') {
       $store = Read-InvestorWatch $root
