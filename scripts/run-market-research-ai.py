@@ -34,12 +34,19 @@ DEFAULT_MODEL = "gemini-3.8-flash"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 TAIPEI_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
-AVAILABLE_SKILLS = (
+DEFAULT_SKILLS = (
     "sector-value-chain",
     "competitive-moat",
     "dna-valuation-check",
     "dna-candidate-filter",
 )
+
+OPTIONAL_SKILLS = (
+    "company-deep-dive",
+    "counter-thesis-audit",
+)
+
+AVAILABLE_SKILLS = DEFAULT_SKILLS + OPTIONAL_SKILLS
 
 FORBIDDEN_RECOMMENDATION_TERMS = (
     "強烈建議買進",
@@ -50,11 +57,16 @@ FORBIDDEN_RECOMMENDATION_TERMS = (
     "逢低布局",
     "建議賣出",
     "強烈賣出",
+    "買進評級",
+    "賣出評級",
+    "持有評級",
     "目標價",
     "強烈推薦",
     "建議放空",
     "buy rating",
     "strong buy",
+    "sell rating",
+    "hold rating",
     "price target",
 )
 
@@ -160,9 +172,9 @@ def load_workflow_specs(root: str, selected_skills: list[str] | None = None) -> 
     }
     if not specs["orchestrator"] or not specs["synthesizer"]:
         raise FileNotFoundError("Missing workflows/market-research/agents/*.md specifications")
-    chosen = [s for s in (selected_skills or list(AVAILABLE_SKILLS)) if s in AVAILABLE_SKILLS]
+    chosen = [s for s in (selected_skills or list(DEFAULT_SKILLS)) if s in AVAILABLE_SKILLS]
     if not chosen:
-        chosen = list(AVAILABLE_SKILLS)
+        chosen = list(DEFAULT_SKILLS)
     skill_blocks = []
     for sk in chosen:
         text = read_text(os.path.join(wf_root, "skills", sk, "SKILL.md"))
@@ -403,18 +415,52 @@ def generate_outline(root: str, topic: str, card_id: str | None, thesis_id: str 
     return outline
 
 
+def build_optional_section_instructions(selected_skills: list[str]) -> str:
+    extra_lines: list[str] = []
+    if "company-deep-dive" in selected_skills:
+        extra_lines.append(
+            "- 延伸章節《單公司商業模式與長期體質深拆（company-deep-dive）》："
+            "依 `company-deep-dive` 規格書針對核心公司拆解產品營收主軸（L1–L4）、大客戶／供應商集中度與議價能力、"
+            "10 年財務體質與資本配置（ROE/ROIC、OCF/NI、FCF、CapEx 紀律）及法說會指引兌現度；嚴禁評級與目標價。"
+        )
+    if "counter-thesis-audit" in selected_skills:
+        extra_lines.append(
+            "- 延伸章節《反方壓力測試與可證偽 Kill Criteria 審計（counter-thesis-audit）》："
+            "依 `counter-thesis-audit` 規格書扮演魔鬼代言人，建構 2–3 條反方最強論述（Bear Case Steelman）、"
+            "檢核技術替代／二供威脅／景氣下修壓力與財務治理紅旗，並列出 3–5 條具體可公開驗證的 Kill Criteria 對應既有 Thesis。"
+        )
+    if not extra_lines:
+        return ""
+    return "\n本次另已勾選進階選用技能，請務必於六大章節之後追加以下獨立延伸章節：\n" + "\n".join(extra_lines) + "\n"
+
+
 def build_offline_mock_draft(outline: dict) -> tuple[str, dict]:
     as_of = outline.get("asOf") or today_str()
     card_id = outline["cardId"]
     title = outline.get("title") or card_id
     thesis_id = outline.get("thesisId")
     questions = outline.get("questions") or [f"{title} 是否有公開可驗證的 L4 實質營收貢獻？"]
+    selected_skills = [s for s in (outline.get("skills") or list(DEFAULT_SKILLS)) if s in AVAILABLE_SKILLS] or list(DEFAULT_SKILLS)
+
+    optional_md_blocks: list[str] = []
+    if "company-deep-dive" in selected_skills:
+        optional_md_blocks.append(
+            "## 七、單公司商業模式與長期體質深拆（company-deep-dive｜選用）\n"
+            "- 營收主軸、客戶／供應商集中度與 10 年資本配置：`[UNSOURCED]`（離線測試模式，嚴禁評級與目標價）。\n"
+        )
+    if "counter-thesis-audit" in selected_skills:
+        optional_md_blocks.append(
+            "## 八、反方壓力測試與可證偽 Kill Criteria 審計（counter-thesis-audit｜選用）\n"
+            "- Bear Case Steelman、技術替代／二供風險、財務治理紅旗與 Kill Criteria：`[UNKNOWN]`（待即時公開來源查核）。\n"
+        )
+    optional_md = ("\n" + "\n".join(optional_md_blocks)) if optional_md_blocks else ""
 
     brief_md = f"""# {title}（`{card_id}`）— 研究草稿包（Offline Verification Draft）
 
 > **治理聲明**：本草稿僅供 Human Gate 審核，不構成投資建議（Impact ≠ Recommendation）。
 > - **asOf**：`{as_of}`
 > - **掛接 Thesis**：`{thesis_id or "none"}`
+> - **啟用 Skills**：`{", ".join(selected_skills)}`
 
 ## 一、研究結論摘要
 - Q1：`[UNKNOWN]` 離線測試草稿，尚未執行即時網路公開來源查核（`[UNSOURCED]`）。
@@ -433,7 +479,7 @@ def build_offline_mock_draft(outline: dict) -> tuple[str, dict]:
 
 ## 六、待補證據清單
 - 請於具備 `GEMINI_API_KEY` 時以即時模式執行 Google Search Grounding 蒐證。
-"""
+{optional_md}"""
     structured = {
         "cardUpdate": {
             "id": card_id,
@@ -500,7 +546,8 @@ def run_research_to_draft(root: str, outline: dict, model: str, offline_mock: bo
     outline["cardId"] = card_id
     as_of = today_str()
     outline["asOf"] = as_of
-    selected_skills = [s for s in (outline.get("skills") or list(AVAILABLE_SKILLS)) if s in AVAILABLE_SKILLS] or list(AVAILABLE_SKILLS)
+    selected_skills = [s for s in (outline.get("skills") or list(DEFAULT_SKILLS)) if s in AVAILABLE_SKILLS] or list(DEFAULT_SKILLS)
+    outline["skills"] = selected_skills
     specs = load_workflow_specs(root, selected_skills)
     ctx = load_existing_context(root, card_id=card_id, thesis_id=outline.get("thesisId"), topic=outline.get("topic") or outline.get("title"))
 
@@ -512,6 +559,7 @@ def run_research_to_draft(root: str, outline: dict, model: str, offline_mock: bo
         if not api_key:
             raise PermissionError("MISSING_API_KEY")
 
+        optional_sections = build_optional_section_instructions(selected_skills)
         stage1_prompt = f"""你是 Investor Twin 的 Research Orchestrator，正在執行已由人類核准的 Checkpoint 1《研究計畫大綱》。
 今天日期：{as_of}（台北時間）。
 
@@ -535,7 +583,7 @@ def run_research_to_draft(root: str, outline: dict, model: str, offline_mock: bo
 4. Investor DNA 基本面與估值檢核表（查不到的指標一律標 [UNSOURCED]，離群值標 [OUTLIER]）
 5. Investor DNA 資格篩選結果（Handbook 4.3 / 4.5 三值判定 PASS / FAIL / UNVERIFIED，嚴禁買賣建議）
 6. 待補證據清單（Open UNKNOWNs）與下一輪追蹤指標
-
+{optional_sections}
 所有關鍵陳述必須附 [FACT] / [ESTIMATE] / [INFERENCE] / [UNKNOWN] 標籤與日期，絕不猜補數字，絕不輸出買賣建議或目標價。
 """
         s1_resp = call_gemini(

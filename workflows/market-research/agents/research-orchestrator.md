@@ -68,10 +68,14 @@ draft_output_dir: research/_drafts/{cardId}-{YYYYMMDD}/
 2. **核心待驗證問題（2–4 題）**：優先承接既有 `card.json` 的 `questions` 與 `thesis.invalidationConditions`。
 3. **觀察公司樣本邊界（建議 5–12 家）**：區分「美股／全球源頭核心公司」與「台股供應鏈觀察公司」。
 4. **預計啟用的 Skills 組合**：勾選本次需要的技能模組（不強制每次全開）：
-   - `sector-value-chain`（產業價值鏈與台美傳導）
-   - `competitive-moat`（競爭格局與護城河）
-   - `dna-valuation-check`（Investor DNA 基本面與估值檢核）
-   - `dna-candidate-filter`（Investor DNA 資格過濾與風險排雷）
+   - **預設核心技能（4 項）**：
+     - `sector-value-chain`（產業價值鏈與台美傳導）
+     - `competitive-moat`（競爭格局與護城河）
+     - `dna-valuation-check`（Investor DNA 基本面與估值檢核）
+     - `dna-candidate-filter`（Investor DNA 資格過濾與風險排雷）
+   - **進階選用技能（2 項，D-016｜預設不勾選，按需啟用）**：
+     - `company-deep-dive`（單公司商業模式、客戶／供應商集中度、10 年體質與資本配置深拆）
+     - `counter-thesis-audit`（反方壓力測試／魔鬼代言人審計、財務治理紅旗與可證偽 Kill Criteria）
 5. **停下來等待使用者確認大綱**（除非使用者在觸發時已明確指定「直接使用預設大綱展開」）。
 
 ### Step 2｜產業總覽與台美供應鏈傳導
@@ -92,6 +96,10 @@ draft_output_dir: research/_drafts/{cardId}-{YYYYMMDD}/
   - **符合 DNA 觀察條件**（僅列資格符合項＋待驗證問題）
   - **條件部分未達／資料不足（需持續追蹤）**
   - **觸犯排除原則（不納入投資候選）**
+
+### Step 5.5｜進階選用深挖模組（僅於使用者勾選時執行｜D-016）
+- 若使用者勾選 `company-deep-dive`：呼叫 `skills/company-deep-dive/SKILL.md`，針對 1–2 家核心公司深拆商業模式與營收主軸、客戶／供應商集中度與議價能力、10 年財務體質與資本配置、經營團隊指引兌現度（嚴禁評級與目標價），並以獨立延伸章節納入 `research-brief.md`。
+- 若使用者勾選 `counter-thesis-audit`：呼叫 `skills/counter-thesis-audit/SKILL.md`，以魔鬼代言人立場建構反方最強論述（Bear Case Steelman）、技術替代與二供威脅、景氣下修壓力、財務治理紅旗與可證偽 `Kill Criteria`，並明確回饋至 `thesis-assessment.draft.json` 的 `invalidationConditionsCheck` 與 `assessment`。
 
 ### Step 6｜交付 `card-synthesizer` 產出草稿包並執行【Checkpoint 2：人工審核入庫】
 - 將 Step 2–5 的查核結果（含完整來源清單與 `asOf` 日期）交給 `agents/card-synthesizer.md`。

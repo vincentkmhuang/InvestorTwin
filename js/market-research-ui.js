@@ -1,9 +1,11 @@
 const MarketResearchUI = (() => {
   const SKILLS = [
-    { id: 'sector-value-chain', label: '產業價值鏈與 L1–L4 傳導' },
-    { id: 'competitive-moat', label: '競爭格局與護城河' },
-    { id: 'dna-valuation-check', label: 'Investor DNA 估值檢核' },
-    { id: 'dna-candidate-filter', label: 'Investor DNA 資格篩選' }
+    { id: 'sector-value-chain', label: '產業價值鏈與 L1–L4 傳導', defaultChecked: true },
+    { id: 'competitive-moat', label: '競爭格局與護城河', defaultChecked: true },
+    { id: 'dna-valuation-check', label: 'Investor DNA 估值檢核', defaultChecked: true },
+    { id: 'dna-candidate-filter', label: 'Investor DNA 資格篩選', defaultChecked: true },
+    { id: 'company-deep-dive', label: '單公司商業模式與體質深拆（選用）', defaultChecked: false, optional: true },
+    { id: 'counter-thesis-audit', label: '反方壓力測試／魔鬼代言人（選用）', defaultChecked: false, optional: true }
   ];
 
   let currentOutline = null;
@@ -280,11 +282,11 @@ const MarketResearchUI = (() => {
     const skillsWrap = el('div', 'mr-skills-group');
     skillsWrap.id = 'mrSkillsGroup';
     SKILLS.forEach(sk => {
-      const lbl = el('label', 'mr-skill-chip');
+      const lbl = el('label', sk.optional ? 'mr-skill-chip mr-skill-chip-optional' : 'mr-skill-chip');
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.value = sk.id;
-      cb.checked = true;
+      cb.checked = sk.defaultChecked !== false;
       lbl.appendChild(cb);
       lbl.appendChild(document.createTextNode(' ' + sk.label));
       skillsWrap.appendChild(lbl);

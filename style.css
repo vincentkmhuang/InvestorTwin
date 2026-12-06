@@ -979,6 +979,11 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   border-radius: var(--it-radius-sm);
   cursor: pointer;
 }
+.mr-skill-chip-optional {
+  border-style: dashed;
+  border-color: var(--it-border-strong);
+  color: var(--it-text-muted);
+}
 .mr-status {
   margin: var(--it-space-2) 0;
   padding: 9px 12px;

@@ -1,7 +1,7 @@
-# Investor Twin — Market Research Workflow Specifications (Phase A)
+# Investor Twin — Market Research Workflow Specifications (Phase A + Phase B + D-016)
 
-> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md) 與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-008**）。
-> **定位**：將 Anthropic `anthropics/financial-services` 的 `Market Researcher` 規格書思想（純 Markdown SOP＋模組化技能）本土化改造，對齊 InvestorTwin 憲法（H1–H5）、Investor DNA 與 Local-first 資料治理。
+> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md) 與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-008**、**D-016**）。
+> **定位**：將 Anthropic `anthropics/financial-services` 的 `Market Researcher`（及 `equity-research` `/initiate`、`/thesis`、`private-equity` `dd-checklist`）規格書思想（純 Markdown SOP＋模組化技能）本土化改造，對齊 InvestorTwin 憲法（H1–H5）、Investor DNA 與 Local-first 資料治理。
 
 ---
 
@@ -35,17 +35,20 @@ workflows/market-research/
 │   ├── research-orchestrator.md               # 主控工作流（改造自 market-researcher.md）
 │   └── card-synthesizer.md                    # 卡片與假設彙整器（改造自 note-writer）
 └── skills/
-    ├── sector-value-chain/SKILL.md            # 產業總覽與台美供應鏈傳導（改造自 sector-overview）
-    ├── competitive-moat/SKILL.md              # 競爭格局與護城河分析（改造自 competitive-analysis）
-    ├── dna-valuation-check/SKILL.md           # Investor DNA 基本面與估值檢核（改造自 comps-analysis）
-    └── dna-candidate-filter/SKILL.md          # Investor DNA 資格篩選器（改造自 idea-generation）
+    ├── sector-value-chain/SKILL.md            # [預設] 產業總覽與台美供應鏈傳導（改造自 sector-overview）
+    ├── competitive-moat/SKILL.md              # [預設] 競爭格局與護城河分析（改造自 competitive-analysis）
+    ├── dna-valuation-check/SKILL.md           # [預設] Investor DNA 基本面與估值檢核（改造自 comps-analysis）
+    ├── dna-candidate-filter/SKILL.md          # [預設] Investor DNA 資格篩選器（改造自 idea-generation）
+    ├── company-deep-dive/SKILL.md             # [選用｜D-016] 單公司商業模式與長期體質深拆（改造自 /initiate，去除評級與目標價）
+    └── counter-thesis-audit/SKILL.md          # [選用｜D-016] 反方壓力測試／魔鬼代言人審計（改造自 /thesis 反證 + dd-checklist）
 ```
 
 > **已捨棄模組（Parking Lot）**：`pptx-author`（投行簡報產生器）依 Handbook 11.4 Feature Gate 決議不納入。
 
 ---
 
-## 三、兩階段落地路線（方案 C）
+## 三、兩階段落地路線（方案 C｜均已完成）
 
-- **Phase A（現行）**：互動式執行模式。使用者指定既有 Research Card（例如 `cpo`、`hbm`、`fau`、`glass-bridge`）或新主題後，由 AI 嚴格依 `agents/research-orchestrator.md` 與對應 `skills/*/SKILL.md` 逐步執行，產出本機草稿包供人類審核入庫。
-- **Phase B（驗證後評估）**：確認規格書產出品質穩定符合 Investor DNA 後，直接將本目錄同一套 Markdown 規格書掛接至本機 Python + Gemini API 管線（延續 D-006 架構）與網頁介面按鈕，**零重工沿用規格**。
+- **Phase A（已完成）**：建立本目錄的純 Markdown 規格書與互動式執行 SOP，產出本機草稿包供人類審核入庫。
+- **Phase B（已完成）**：`scripts/run-market-research-ai.py`、`serve.ps1`（`/api/market-research/*`）與 `js/market-research-ui.js` 直接動態讀取本目錄同一套 Markdown 規格書。
+- **D-016 擴充（已完成）**：新增 2 個進階**選用技能**（`company-deep-dive` 與 `counter-thesis-audit`）；預設仍只勾選原本 4 個核心技能，避免一般產業研究過度冗長，需要單公司深拆或反方魔鬼代言人壓力測試時再於 Checkpoint 1 勾選啟用。
