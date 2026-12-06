@@ -1,7 +1,7 @@
-# Investor Twin — Model Builder Workflow Specifications (Phase A)
+# Investor Twin — Model Builder Workflow Specifications (Phase A + Phase B + D-017)
 
-> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md) 與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-009**）。
-> **定位**：將 Anthropic `anthropics/financial-services` 的 `Model Builder` 規格書思想（假設與事實分離、動態計算、獨立模型稽核、敏感度分析）本土化改造，對齊 InvestorTwin 的 **Investment Case 估值架構**、左側交易安全邊際思維與確定性數學計算原則。
+> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md) 與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-009**、**D-017**）。
+> **定位**：將 Anthropic `anthropics/financial-services` 的 `Model Builder`（及 `ic-memo`／`investment-memo` 決策前審查框架）規格書思想（假設與事實分離、動態計算、獨立模型稽核、敏感度分析、決策前紀律總檢）本土化改造，對齊 InvestorTwin 的 **Investment Case 估值與決策架構**、左側交易安全邊際思維與確定性數學計算原則。
 
 ---
 
@@ -31,7 +31,8 @@ workflows/model-builder/
 └── skills/
     ├── financial-quality-bridge/SKILL.md            # 獲利品質與自由現金流橋接（改造自 3-statement-model）
     ├── multi-method-valuation/SKILL.md              # 多重估值、敏感度與反推預期（改造自 dcf-model）
-    └── model-audit/SKILL.md                         # 模型數學與邏輯獨立稽核（改造自 audit-xls）
+    ├── model-audit/SKILL.md                         # 模型數學與邏輯獨立稽核（改造自 audit-xls）
+    └── decision-memo-audit/SKILL.md                 # [D-017] 決策前總檢、事前驗屍與左側 Playbook 量化體檢（唯讀，改造自 ic-memo）
 ```
 
 > **沿用與捨棄清單**：

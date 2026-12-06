@@ -73,3 +73,12 @@ draft_output_dir: research/_earnings_drafts/{caseId}-{period}-{YYYYMMDD}/
 4. `updates-patch.draft.json`（供 Human Gate 核准後追加至 `research/<cardId>/notes.json` & `timeline.json`、以及選擇性更新 `investment-cases.json` / `theses/<thesisId>.json` 之標準補丁）
 
 向使用者呈報核心結論、已觸發或警戒中的條目與模型漂移，**未獲核准前絕不改動任何正式檔案**。
+
+---
+
+## 4. 事前前瞻延伸模式（Pre-Earnings Mode｜D-017）
+在財報與法說會**公布前**，可切換至「事前前瞻模式」呼叫 `skills/earnings-preview-brief/SKILL.md`：
+1. 鎖定本機既有 Investment Case 的模型基準（`Base / Bear / Bull / Buy Under` 與關鍵輸入參數）與既有 `toBeVerified`／`killCriteria`／`invalidationConditions`。
+2. 彙整本季已公告月營收（MOPS `[FACT]`）與上季法說官方指引（`[ESTIMATE]`，查無標 `[UNSOURCED]`）。
+3. 事前白紙黑字鎖定 **過關／警戒／失效（Pass / Warning / Kill）開獎門檻** 與法說必聽 Q&A 清單，防範開獎後事後諸葛偏誤（Hindsight Bias）。
+4. 輸出本機前瞻草稿至 `research/_earnings_drafts/<caseId>-<period>-preview-<YYYYMMDD>/`，嚴禁預測財報漲跌或提供買賣建議（`Impact ≠ Recommendation`）。

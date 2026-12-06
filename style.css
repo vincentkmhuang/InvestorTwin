@@ -984,6 +984,90 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   border-color: var(--it-border-strong);
   color: var(--it-text-muted);
 }
+.er-mode-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--it-space-2);
+  margin-bottom: var(--it-space-3);
+  padding: 4px;
+  background: var(--it-bg-canvas);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: var(--it-radius-md);
+}
+.er-mode-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--it-text-secondary);
+  padding: 6px 12px;
+  border-radius: var(--it-radius-sm);
+  font-size: var(--it-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.er-mode-tab.active {
+  background: var(--it-bg-surface);
+  color: var(--it-accent-primary);
+  border-color: var(--it-accent-primary-border);
+  box-shadow: var(--it-shadow-xs);
+}
+.dm-panel {
+  margin: var(--it-space-3) 0;
+  padding: var(--it-space-3) var(--it-space-4);
+  background: var(--it-bg-canvas);
+  border: 1px solid var(--it-accent-primary-border);
+  border-radius: var(--it-radius-md);
+}
+.dm-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--it-space-2);
+  margin-bottom: var(--it-space-3);
+}
+.dm-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--it-space-2);
+}
+.dm-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--it-space-2);
+  margin-bottom: var(--it-space-3);
+}
+.dm-kpi-tile {
+  background: var(--it-bg-surface);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: var(--it-radius-sm);
+  padding: var(--it-space-2) var(--it-space-3);
+}
+.dm-kpi-val {
+  font-size: var(--it-text-sm);
+  font-weight: 600;
+  color: var(--it-text-primary);
+  margin-top: 2px;
+}
+.dm-section {
+  margin-bottom: var(--it-space-3);
+}
+.dm-text {
+  margin: 4px 0 0;
+  font-size: var(--it-text-sm);
+  color: var(--it-text-primary);
+  line-height: 1.6;
+}
+.dm-list {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  font-size: var(--it-text-sm);
+  color: var(--it-text-secondary);
+  line-height: 1.55;
+}
+.dm-list li {
+  margin-bottom: 4px;
+  cursor: default;
+}
 .mr-status {
   margin: var(--it-space-2) 0;
   padding: 9px 12px;

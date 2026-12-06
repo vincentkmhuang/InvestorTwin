@@ -4,7 +4,7 @@
 > 所有已拍板的合作守則、產品決策、階段進度與待辦事項均集中於此；歷史草稿檔（如 `P0-1_*_DRAFT.md`）僅供溯源，不再作為現行工作依據。
 
 - **最後更新**：2026-12-06
-- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線；Anthropic 金融 Agent Skills 適配全套閉環完成（D-008／D-016 研究卡六技能工具箱、D-009 估值建模、D-010 季報覆盤、D-013 晨報、D-014 今日工作台、D-015 研究佇列快篩）
+- **目前專案階段**：Phase 3 — 全站設計規範與四大頁面模組升級已上線；Anthropic 金融 Agent Skills 適配全套閉環完成（D-008／D-016 研究卡六技能工具箱、D-009／D-010／D-017 投資個案估值＋法說前瞻＋季報覆盤＋決策前總檢、D-013 晨報、D-014 今日工作台、D-015 研究佇列快篩）
 
 ---
 
@@ -28,6 +28,7 @@
 | **D-014** | 2026-12-06 | 今日工作台整合 Anthropic 快速查證技能（方案 A — Quick Verify） | 採方案 A，於 `workflows/today-workbench/` 建立 2 份輕量快速查證技能規格書（`investment-check-verifier` 承接 `thesis-tracker` 查證層、`watch-evidence-scanner` 承接 `thesis/catalyst` 靜音追蹤層），搭配零相依腳本 `scripts/run-today-verify-ai.py` 與 `serve.ps1` 按需端點（`/api/today-verify/check`、`/api/today-verify/watch`）。嚴守強制 Human Gate（AI 僅產唯讀草稿於頁內審閱面板，取代原本連環 `window.prompt` 彈窗，須人工確認後才寫入）、四類證據分離、Quiet-by-Default 佐證門檻與零買賣建議／零自動估值紅線。 | 生效中 |
 | **D-015** | 2026-12-06 | 研究佇列整合 Anthropic 入列前快篩技能（方案 A — Pre-Queue DNA Screen） | 採方案 A，於 `workflows/research-queue/` 建立 `pre-queue-screen/SKILL.md`（承接 Anthropic `idea-generation` / `/screen`，100% 複用 `workflows/market-research/skills/dna-candidate-filter/SKILL.md`），搭配零相依腳本 `scripts/run-queue-screen-ai.py`、`serve.ps1` `POST /api/queue-screen/run` 與 `js/queue-screen-ui.js`。於入列前執行 30 秒 Investor DNA 4.3／4.5 資格把關（單一公司觸犯 4.5 硬排除強制 `REJECT`）、重複項檢查與 2–3 個核心研究問題定錨，經 Human Gate 確認後才加入佇列並同步帶入初始研究問題。 | 生效中 |
 | **D-016** | 2026-12-06 | 研究卡擴充兩項進階選用金融技能（方案 A — 6-Skill Toolbox） | 採方案 A，在不新增頁面與 API 路由的前提下，將既有 `workflows/market-research/` 擴充為「4 項預設核心技能＋2 項進階選用技能」之六技能工具箱：新增 `company-deep-dive`（改造自 Anthropic `/initiate`，深拆單公司商業模式／集中度／10 年資本配置／法說指引兌現度，徹底移除評級與目標價）與 `counter-thesis-audit`（改造自 `/thesis` 反證壓力測試＋PE `dd-checklist` 紅旗審計，專責魔鬼代言人 Bear Case Steelman、技術替代／二供風險、財務治理紅旗與可證偽 `Kill Criteria`）。預設仍只勾選原 4 項核心技能，按需於 Checkpoint 1 勾選啟用並延續本機草稿與 Human Gate 雙重檢查點。 | 生效中 |
+| **D-017** | 2026-12-06 | 投資個案補齊「法說事前前瞻＋決策前總檢」雙閉環（方案 A） | 採方案 A，零膨脹嵌入既有投資個案（`#cases`）介面：(1) 於 `workflows/earnings-review/` 新增 `earnings-preview-brief`（改造自 `/earnings-preview`），整合進既有季報覆盤工作流改為「事前前瞻（開獎前）／事後覆盤（開獎後）」雙模式切換，開獎前鎖定既有模型 Base/Buy Under 基準與 Pass/Warning/Kill 門檻防範事後諸葛偏誤；(2) 於 `workflows/model-builder/` 新增 `decision-memo-audit`（改造自 `ic-memo`／`investment-memo`，徹底去券商化），搭配嚴格唯讀腳本 `scripts/run-decision-memo-ai.py`（複用 `model-builder-engine.py` 執行確定性 `model-audit`、安全邊際位階與 >90 天時效把關，強制 `BLOCKED_FIX_MODEL / NEEDS_VERIFICATION / READY_FOR_HUMAN_DECISION` 門檻）與頁內 Human Gate 面板，可一鍵帶入草稿至 Decision / Position Playbook 表單（仍須人工確認儲存）。 | 生效中 |
 
 ---
 
@@ -119,3 +120,9 @@
 - [x] **規格書與主控對齊**：於 `workflows/market-research/skills/` 建立 `company-deep-dive/SKILL.md` 與 `counter-thesis-audit/SKILL.md`，同步更新 `workflows/market-research/README.md` 與 `agents/research-orchestrator.md`（完整保留原本 4 項核心技能之 YAML frontmatter 預設契約）。
 - [x] **執行器與前端介面接入**：於 `scripts/run-market-research-ai.py` 區分 `DEFAULT_SKILLS`（4 項預設）與 `OPTIONAL_SKILLS`（2 項選用），僅於勾選時動態掛載對應規格書與延伸報告章節，並擴充賣方評級淨化詞庫；於 `js/market-research-ui.js`、`style.css`、`index.html` 新增兩枚預設不勾選之虛線選用核取晶片。
 - [x] **驗證**：新增並通過端到端驗收 `tests/p2-126-market-research-optional-skills.py`（連同 `p2-110`、`p2-112`–`p2-125` 與 `015-thesis-layer.ps1` 全 17 項檢核 PASS，`:root` 外零硬編碼色碼，且未核准前不寫入正式研究卡）。
+
+### 階段十一：投資個案「法說事前前瞻＋決策前總檢」雙閉環（方案 A — D-017，2026-12-06 完成落地與驗收）
+- [x] **決策 D-017（2026-12-06）**：拍板採用方案 A，在不增加頁面大區塊的前提下，補齊單一投資個案「建模 → 事前鎖門檻 → 事後對答案 → 決策前紀律總檢」最後兩段閉環。
+- [x] **法說事前前瞻模式（`earnings-preview-brief`）**：建立 `workflows/earnings-review/skills/earnings-preview-brief/SKILL.md`，擴充 `scripts/run-earnings-review-ai.py`（`--mode preview`、確定性讀算 `model-builder-engine.py` 鎖定 Base / Buy Under 基準、僅寫入本機 `research/_earnings_drafts/<id>-preview-<date>/`），於 `serve.ps1` 掛接 `POST /api/earnings-review/preview`，並於 `js/earnings-review-ui.js` 新增「事後覆盤／法說前瞻」雙模式切換。
+- [x] **決策前總檢與 Playbook 審查（`decision-memo-audit`）**：建立 `workflows/model-builder/skills/decision-memo-audit/SKILL.md` 與嚴格唯讀腳本 `scripts/run-decision-memo-ai.py`（複用 `model-builder-engine.py` 強制執行確定性 `model-audit`、Buy Under 位階、>90 天估值時效與 Playbook 完整度把關，AI 不得覆寫 `BLOCKED_FIX_MODEL` 判定），於 `serve.ps1` 掛接 `POST /api/decision-memo/run`，並透過 `js/decision-memo-ui.js` 與 `js/workflow-engine.js` 於投資個案詳情區內嵌「📝 產出決策前總檢草稿」頁內 Human Gate 面板（支援人工審閱後預填至 Decision / Playbook 表單，不自動寫入）。
+- [x] **驗證**：新增並通過端到端驗收 `tests/p2-127-investment-cases-preview-and-memo.py`（連同 `p2-110`、`p2-112`–`p2-126` 與 `015-thesis-layer.ps1` 全 18 項檢核 PASS，且 `serve.ps1` AST 零語法錯誤、唯讀資料雜湊零變動、`:root` 外零硬編碼色碼）。

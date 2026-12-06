@@ -91,6 +91,10 @@ function Invoke-QueueScreenRunner($rootPath, [string[]]$argList) {
   return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-queue-screen-ai.py' $argList
 }
 
+function Invoke-DecisionMemoRunner($rootPath, [string[]]$argList) {
+  return Invoke-PythonWorkflowRunner $rootPath 'scripts\run-decision-memo-ai.py' $argList
+}
+
 function Invoke-PythonWorkflowRunner($rootPath, [string]$relativeScript, [string[]]$argList) {
   $pyExe = Resolve-InvestorTwinPython
   if (-not $pyExe) {
@@ -3422,6 +3426,33 @@ while ($listener.IsListening) {
         if ($body.applyCase -eq $true) { $runnerArgs += '--apply-case' }
         $res = Invoke-EarningsReviewRunner $root $runnerArgs
         Send-Json $response $res.payload $(if ($res.exitCode -eq 0) { 200 } else { 400 })
+      }
+    }
+    elseif ($localPath -eq '/api/earnings-review/preview' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $caseId = if ($body -and $body.caseId) { ([string]$body.caseId).Trim() } else { '' }
+      $period = if ($body -and $body.period) { ([string]$body.period).Trim() } else { '' }
+      if (-not $caseId -or -not $period) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '請選擇既有 Investment Case 並輸入財報季度（例如 2026Q4）' } 400
+      } else {
+        $runnerArgs = @('--mode', 'preview', '--case-id', $caseId, '--period', $period)
+        if ($body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+        $res = Invoke-EarningsReviewRunner $root $runnerArgs
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
+      }
+    }
+    elseif ($localPath -eq '/api/decision-memo/run' -and $method -eq 'POST') {
+      $body = Read-Body $request
+      $caseId = if ($body -and $body.caseId) { ([string]$body.caseId).Trim() } else { '' }
+      if (-not $caseId) {
+        Send-Json $response @{ ok = $false; error = 'invalid_payload'; message = '請指定要總檢的 Investment Case ID' } 400
+      } else {
+        $runnerArgs = @('--case-id', $caseId)
+        if ($body.offlineMock -eq $true) { $runnerArgs += '--offline-mock' }
+        $res = Invoke-DecisionMemoRunner $root $runnerArgs
+        $status = if ($res.exitCode -eq 0) { 200 } elseif ($res.exitCode -eq 10) { 400 } else { 500 }
+        Send-Json $response $res.payload $status
       }
     }
     elseif ($localPath -match '^/api/research/(.+)$' -and $method -eq 'POST') {

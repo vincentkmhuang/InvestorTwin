@@ -1,7 +1,7 @@
-# Investor Twin — Earnings Review Workflow Specifications (Phase A)
+# Investor Twin — Earnings Review Workflow Specifications (Phase A + Phase B + D-017)
 
-> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md)（Ch. 7.4 Thesis Evolution、Ch. 8.2 Decision Trigger、Ch. 8.3 Position Playbook）與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-010**）。
-> **定位**：將 Anthropic `anthropics/financial-services` 的 `Earnings Reviewer` 規格書本土化精簡改造，作為 InvestorTwin 在 **Market Researcher** 與 **Model Builder** 之後的「**季度假設壓力測試器與決策觸發器**」。
+> **治理位階**：本目錄從屬於 [Investor Twin Handbook V2.0](../../docs/Investor%20Twin%20Handbook%20V2.0.md)（Ch. 7.4 Thesis Evolution、Ch. 8.2 Decision Trigger、Ch. 8.3 Position Playbook）與 [現況與已拍板決策總帳](../../docs/INVESTOR_TWIN_STATUS_AND_DECISIONS.md)（決策 **D-010**、**D-017**）。
+> **定位**：將 Anthropic `anthropics/financial-services` 的 `Earnings Reviewer` 與 `/earnings-preview` 規格書本土化精簡改造，作為 InvestorTwin 在 **Market Researcher** 與 **Model Builder** 之後的「**財報事前前瞻錨定＋事後假設壓力測試器**」。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ---
 
-## 二、精簡目錄架構（1 Agent + 2 Core Skills + 複用既有稽核）
+## 二、精簡目錄架構（1 Agent + 2 事後覆盤核心技能 + 1 事前前瞻技能 + 複用既有稽核）
 
 ```text
 workflows/earnings-review/
@@ -31,8 +31,9 @@ workflows/earnings-review/
 ├── agents/
 │   └── earnings-orchestrator.md                    # 季報覆盤主控規格書（改造自 earnings-reviewer.md）
 └── skills/
-    ├── earnings-call-forensics/SKILL.md            # 財報拆解與法說會 Q&A 閃躲偵測（改造自 earnings-analysis）
-    └── thesis-trigger-check/SKILL.md               # 假設壓力測試、模型前後漂移與決策觸發器（整合 model-update）
+    ├── earnings-call-forensics/SKILL.md            # [事後覆盤] 財報拆解與法說會 Q&A 閃躲偵測（改造自 earnings-analysis）
+    ├── thesis-trigger-check/SKILL.md               # [事後覆盤] 假設壓力測試、模型前後漂移與決策觸發器（整合 model-update）
+    └── earnings-preview-brief/SKILL.md             # [事前前瞻｜D-017] 開獎前模型錨定、公開預期對照與過關／警戒門檻（改造自 /earnings-preview）
 ```
 
 > **直接沿用（零重複）**：模型完整性與數學稽核 100% 沿用 [workflows/model-builder/skills/model-audit/SKILL.md](../model-builder/skills/model-audit/SKILL.md)。

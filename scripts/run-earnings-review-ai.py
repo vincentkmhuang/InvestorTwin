@@ -129,6 +129,14 @@ def load_earnings_specs(root: str) -> dict[str, str]:
     return {"orchestrator": orch, "forensics": forensics, "trigger": trigger, "audit": audit}
 
 
+def load_preview_spec(root: str) -> str:
+    path = os.path.join(root, "workflows", "earnings-review", "skills", "earnings-preview-brief", "SKILL.md")
+    text = read_text(path)
+    if not text:
+        raise FileNotFoundError("Missing workflows/earnings-review/skills/earnings-preview-brief/SKILL.md")
+    return text
+
+
 def call_gemini(api_key: str, model: str, body: dict, label: str, timeout: int = 160, retries: int = 2) -> dict:
     url = f"{GEMINI_API_BASE}/{urllib.parse.quote(model, safe='')}:generateContent?key={urllib.parse.quote(api_key, safe='')}"
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -180,11 +188,33 @@ def parse_json_text(raw: str) -> dict:
     return json.loads(t)
 
 
+EXTRA_FORBIDDEN_TERMS = (
+    "買進評級",
+    "賣出評級",
+    "持有評級",
+    "提前卡位買進",
+    "建議進場",
+    "建議出場",
+    "sell rating",
+    "hold rating",
+)
+
+
 def sanitize_no_recommendation(text: str) -> str:
     cleaned = str(text or "")
-    for term in MB_ENGINE.FORBIDDEN_RECOMMENDATION_TERMS:
+    for term in tuple(MB_ENGINE.FORBIDDEN_RECOMMENDATION_TERMS) + EXTRA_FORBIDDEN_TERMS:
         cleaned = re.sub(re.escape(term), "[已移除投資建議字眼]", cleaned, flags=re.I)
     return cleaned
+
+
+def sanitize_nested(obj):
+    if isinstance(obj, str):
+        return sanitize_no_recommendation(obj)
+    if isinstance(obj, list):
+        return [sanitize_nested(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: sanitize_nested(v) for k, v in obj.items()}
+    return obj
 
 
 def load_case_context(root: str, case_id: str) -> dict:
@@ -476,6 +506,278 @@ def run_earnings_to_draft(
     }
 
 
+def render_preview_markdown(preview: dict) -> str:
+    mb = preview.get("modelBaseline") or {}
+    lines = [
+        f"# {preview.get('caseId')} — {preview.get('period')} 財報／法說「事前前瞻」對照卡（Pre-Earnings Preview）",
+        "",
+        "> **治理聲明**：本前瞻草稿旨在財報開獎前鎖定既有模型假設與驗證門檻，防範事後諸葛偏誤（Hindsight Bias）。既有估值基準由確定性腳本 `scripts/model-builder-engine.py` 讀算（零 LLM 心算）；**嚴禁預測財報漲跌或輸出買賣建議（Impact ≠ Recommendation）**。",
+        f"> - **asOf**：`{preview.get('asOf')}`｜**對應研究卡**：`{preview.get('cardId') or 'none'}`｜**對應 Thesis**：`{preview.get('thesisId') or 'none'}`",
+        "",
+        "## 一、既有估值模型基準（確定性鎖定，禁止 AI 竄改）",
+        f"- **主估值方法**：`{mb.get('primaryMethod') or '--'}`｜**Bear / Base / Bull**：`{mb.get('bear')}` / **`{mb.get('base')}`** / `{mb.get('bull')}`",
+        f"- **現價**：`{mb.get('currentPrice')}`｜**Buy Under（安全邊際 {mb.get('marginOfSafetyPct') or '--'}）**：**`{mb.get('buyUnder')}`**｜**模型稽核**：`{mb.get('auditStatus') or '--'}`",
+        "",
+        "## 二、本季公開線索與上季指引對照",
+    ]
+    for item in preview.get("publicClues") or []:
+        if isinstance(item, dict):
+            ev_cls = item.get("evidenceClass") or "UNKNOWN"
+            src = f"（來源：{item.get('source')}）" if item.get("source") else ""
+            lines.append(f"- `[{ev_cls}]` **{item.get('topic') or '公開線索'}**：{item.get('detail') or '[UNSOURCED]'}{src}")
+        else:
+            lines.append(f"- {item}")
+
+    lines += [
+        "",
+        "## 三、開獎前白紙黑字門檻表（Pre-Earnings Checklist）",
+        "",
+        "| 檢核指標 | 過關（SUPPORTED） | 警戒（RE_RUN_VALUATION） | 失效警戒（TRIGGER_DECISION_REVIEW） | 對應假設／依據 |",
+        "|---|---|---|---|---|",
+    ]
+    for row in preview.get("preEarningsChecklist") or []:
+        if isinstance(row, dict):
+            lines.append(
+                f"| {row.get('metric') or '--'} | {row.get('passThreshold') or '--'} | "
+                f"{row.get('warningThreshold') or '--'} | {row.get('killThreshold') or '--'} | "
+                f"{row.get('anchor') or '--'} |"
+            )
+
+    lines += ["", "## 四、法說會管理層必聽 Q&A 清單"]
+    for idx, q in enumerate(preview.get("managementQuestionsToWatch") or [], start=1):
+        if isinstance(q, dict):
+            lines.append(f"{idx}. **{q.get('question') or '--'}** — 觀察重點：{q.get('whatToListenFor') or '--'}")
+        else:
+            lines.append(f"{idx}. {q}")
+
+    if preview.get("sources"):
+        lines += ["", "## 五、公開來源清單"]
+        for s in preview["sources"]:
+            if isinstance(s, dict):
+                lines.append(f"- {s.get('title') or s.get('url')} ({s.get('url') or 'public'})")
+    return sanitize_no_recommendation("\n".join(lines).rstrip() + "\n")
+
+
+def run_preview_to_draft(root: str, case_id: str, period: str, model: str, offline_mock: bool = False) -> dict:
+    preview_spec = load_preview_spec(root)
+    safe_case_id = validate_safe_id(case_id, "caseId")
+    safe_period = validate_safe_id(period, "period")
+    ctx = load_case_context(root, safe_case_id)
+    case_obj = ctx["case"]
+    thesis_obj = ctx["thesis"] or {}
+    case_thesis = case_obj.get("thesis") or {}
+    as_of = today_str()
+
+    # Deterministic baseline valuation anchor (zero LLM mental math)
+    bundle = MB_ENGINE.compute_full_model({"asOf": as_of, "case": case_obj})
+    prim_name = (case_obj.get("valuationProfile") or {}).get("primaryMethod") or ""
+    comp_val = ((bundle.get("case") or {}).get("valuation")) or {}
+    mos = comp_val.get("marginOfSafety")
+    model_baseline = {
+        "primaryMethod": prim_name or "--",
+        "bear": comp_val.get("bear"),
+        "base": comp_val.get("base"),
+        "bull": comp_val.get("bull"),
+        "buyUnder": comp_val.get("buyUnder"),
+        "currentPrice": comp_val.get("currentPrice"),
+        "marginOfSafetyPct": f"{float(mos) * 100:.0f}%" if isinstance(mos, (int, float)) else "--",
+        "auditStatus": (bundle.get("audit") or {}).get("status") or "UNKNOWN",
+        "methodInputs": ((case_obj.get("valuation") or {}).get("methodInputs") or {}).get(prim_name) or {},
+    }
+
+    to_be_verified = [x.get("text") if isinstance(x, dict) else str(x) for x in (case_thesis.get("toBeVerified") or [])]
+    kill_criteria = list(case_thesis.get("killCriteria") or [])
+    invalidation = list(thesis_obj.get("invalidationConditions") or [])
+
+    if offline_mock:
+        preview_data = {
+            "kind": "preview",
+            "caseId": safe_case_id,
+            "title": case_obj.get("title") or safe_case_id,
+            "period": safe_period,
+            "cardId": ctx["cardId"],
+            "thesisId": ctx["thesisId"],
+            "asOf": as_of,
+            "modelBaseline": model_baseline,
+            "publicClues": [
+                {
+                    "topic": f"{safe_period} 已公告月營收進度",
+                    "evidenceClass": "UNKNOWN",
+                    "detail": "離線驗證模式未連線查詢 MOPS 月營收與上季指引（[UNSOURCED]），請於即時模式執行公開蒐證。",
+                    "source": "offline-mock",
+                }
+            ],
+            "preEarningsChecklist": [
+                {
+                    "metric": "單季毛利率與產品組合",
+                    "passThreshold": "維持或高於既有模型假設基準區間",
+                    "warningThreshold": "季減逾 200 bps 或管理層下修毛利區間",
+                    "killThreshold": kill_criteria[0] if kill_criteria else (invalidation[0] if invalidation else "毛利率出現結構性下滑且連續兩季未改善"),
+                    "anchor": "Model Builder 基準與既有 Kill Criteria",
+                },
+                {
+                    "metric": "核心待驗證進度（toBeVerified）",
+                    "passThreshold": to_be_verified[0] if to_be_verified else "主力產品出貨與營收佔比符合法說進度",
+                    "warningThreshold": "量產或客戶拉貨時程遞延超過一季",
+                    "killThreshold": "關鍵客戶轉單或取消認證",
+                    "anchor": "InvestmentCase.thesis.toBeVerified",
+                },
+                {
+                    "metric": "營業現金流品質（OCF / Net Income）",
+                    "passThreshold": "單季 OCF 為正且存貨／應收週轉穩定",
+                    "warningThreshold": "獲利成長但 OCF 顯著低於淨利或 CapEx 回收遞延",
+                    "killThreshold": "連續多季自由現金流深度惡化且被迫頻繁稀釋籌資",
+                    "anchor": "Handbook 4.4 現金流紀律",
+                },
+            ],
+            "managementQuestionsToWatch": [
+                {
+                    "question": f"{safe_period} 實際毛利率變動中，產品組合、良率與匯率各自貢獻多少 bps？",
+                    "whatToListenFor": "是否給出可量化拆解，而非僅以「景氣／季節性」模糊帶過。",
+                },
+                {
+                    "question": "下一季與全年訂單能見度及資本支出（CapEx）回收進度是否與前次法說一致？",
+                    "whatToListenFor": "對照上季指引，檢查有無默默下修或延後量產時點。",
+                },
+            ],
+            "sources": [{"title": "MOPS 公開資訊觀測站（待即時查詢）", "url": "https://mops.twse.com.tw/"}],
+            "specSource": "workflows/earnings-review/skills/earnings-preview-brief/SKILL.md",
+        }
+    else:
+        api_key = resolve_api_key(root)
+        if not api_key:
+            raise PermissionError("MISSING_API_KEY")
+
+        s1_prompt = f"""你是 Investor Twin 的 Earnings Preview 分析助手（D-017 事前前瞻模式）。
+今天日期：{as_of}（台北時間）。
+
+【技能規格書】
+{preview_spec}
+
+【目標個案與既有確定性模型基準（禁止修改數字）】
+- 個案：{case_obj.get('title') or safe_case_id}（{json.dumps(case_obj.get('company') or {}, ensure_ascii=False)}）
+- 目標財報季度：{safe_period}
+- 既有確定性估值基準：{json.dumps(model_baseline, ensure_ascii=False)}
+- 既有待驗證項（toBeVerified）：{json.dumps(to_be_verified, ensure_ascii=False)}
+- 既有 Kill Criteria：{json.dumps(kill_criteria, ensure_ascii=False)}
+- 既有 Thesis invalidationConditions：{json.dumps(invalidation, ensure_ascii=False)}
+
+請啟動 Google Search Grounding 查詢免費公開來源（MOPS 月營收、上季法說官方指引、公司 IR 公告），彙整：
+1. 本季已揭露單月營收進度與上季法說對本季的官方指引（查無請明示 [UNSOURCED]）
+2. 3–6 條開獎前鎖定門檻（每條含過關／警戒／失效門檻）
+3. 3–5 題法說會管理層必聽 Q&A 問題與提防的閃躲說法。
+嚴禁預測股價漲跌或輸出買賣建議（Impact ≠ Recommendation）。
+"""
+        s1_resp = call_gemini(
+            api_key,
+            model,
+            {
+                "contents": [{"role": "user", "parts": [{"text": s1_prompt}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {"temperature": 0.2},
+            },
+            label="earnings-preview-stage1",
+            timeout=160,
+        )
+        s1_text = extract_candidate_text(s1_resp)
+
+        s2_prompt = f"""請將以下財報事前前瞻整理轉譯為單一合法 JSON（不得捏造數字，嚴禁買賣建議）：
+【上游整理】
+{s1_text}
+
+請嚴格輸出 JSON：
+{{
+  "publicClues": [
+    {{"topic": "主題", "evidenceClass": "FACT|ESTIMATE|INFERENCE|UNKNOWN", "detail": "內容（查無標 [UNSOURCED]）", "source": "來源與日期"}}
+  ],
+  "preEarningsChecklist": [
+    {{"metric": "檢核指標", "passThreshold": "過關門檻", "warningThreshold": "警戒門檻", "killThreshold": "失效警戒", "anchor": "對應假設或模型參數"}}
+  ],
+  "managementQuestionsToWatch": [
+    {{"question": "法說必聽問題", "whatToListenFor": "確認重點與提防閃躲點"}}
+  ],
+  "sources": [{{"title": "來源名稱", "url": "https://..."}}]
+}}
+"""
+        s2_resp = call_gemini(
+            api_key,
+            model,
+            {
+                "contents": [{"role": "user", "parts": [{"text": s2_prompt}]}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            },
+            label="earnings-preview-stage2",
+            timeout=120,
+        )
+        parsed = parse_json_text(extract_candidate_text(s2_resp))
+        preview_data = {
+            "kind": "preview",
+            "caseId": safe_case_id,
+            "title": case_obj.get("title") or safe_case_id,
+            "period": safe_period,
+            "cardId": ctx["cardId"],
+            "thesisId": ctx["thesisId"],
+            "asOf": as_of,
+            "modelBaseline": model_baseline,
+            "publicClues": parsed.get("publicClues") or [],
+            "preEarningsChecklist": parsed.get("preEarningsChecklist") or [],
+            "managementQuestionsToWatch": parsed.get("managementQuestionsToWatch") or [],
+            "sources": parsed.get("sources") or [],
+            "specSource": "workflows/earnings-review/skills/earnings-preview-brief/SKILL.md",
+        }
+
+    preview_data = sanitize_nested(preview_data)
+    # Restore deterministic model baseline after nested sanitize
+    preview_data["modelBaseline"] = model_baseline
+    preview_md = render_preview_markdown(preview_data)
+
+    date_compact = as_of.replace("-", "")
+    draft_id = f"{safe_case_id}-{safe_period}-preview-{date_compact}"
+    ddir = os.path.join(root, "research", "_earnings_drafts", draft_id)
+    if os.path.isdir(ddir) and os.path.isfile(os.path.join(ddir, "approved.json")):
+        draft_id = f"{draft_id}-{taipei_now().strftime('%H%M%S')}"
+        ddir = os.path.join(root, "research", "_earnings_drafts", draft_id)
+    os.makedirs(ddir, exist_ok=True)
+
+    checklist_cnt = len(preview_data.get("preEarningsChecklist") or [])
+    updates_patch = {
+        "kind": "preview",
+        "asOf": as_of,
+        "period": safe_period,
+        "caseId": safe_case_id,
+        "cardId": ctx["cardId"],
+        "thesisId": ctx["thesisId"],
+        "assessment": "PRE_EARNINGS",
+        "decisionTrigger": "PREVIEW_CHECKLIST",
+        "researchCardAppend": {
+            "note": {
+                "date": as_of,
+                "text": f"[{safe_period} 法說事前前瞻｜已鎖定 {checklist_cnt} 項開獎門檻] {safe_case_id} 已完成開獎前基準錨定（Base {model_baseline.get('base')} / Buy Under {model_baseline.get('buyUnder')}），待財報公布後執行 D-010 事後覆盤對答案。",
+            },
+            "timeline": {
+                "date": as_of,
+                "event": f"{safe_case_id} {safe_period} 法說事前前瞻門檻鎖定（{checklist_cnt} 項檢核指標）",
+            },
+        },
+        "updatedCase": None,
+    }
+
+    write_json(os.path.join(ddir, "preview.draft.json"), preview_data)
+    write_json(os.path.join(ddir, "updates-patch.draft.json"), updates_patch)
+    write_text(os.path.join(ddir, "earnings-preview.md"), preview_md)
+
+    return {
+        "kind": "preview",
+        "draftId": draft_id,
+        "caseId": safe_case_id,
+        "period": safe_period,
+        "draftDir": f"research/_earnings_drafts/{draft_id}",
+        "checklistCount": checklist_cnt,
+        "assessment": "PRE_EARNINGS",
+        "decisionTrigger": "PREVIEW_CHECKLIST",
+    }
+
+
 def list_drafts(root: str) -> list[dict]:
     base = os.path.join(root, "research", "_earnings_drafts")
     if not os.path.isdir(base):
@@ -485,11 +787,37 @@ def list_drafts(root: str) -> list[dict]:
         ddir = os.path.join(base, name)
         if not os.path.isdir(ddir):
             continue
-        eo = load_json(os.path.join(ddir, "earnings-output.draft.json"), {}) or {}
         approved = load_json(os.path.join(ddir, "approved.json"), None)
+        preview_obj = load_json(os.path.join(ddir, "preview.draft.json"), None)
+        if isinstance(preview_obj, dict):
+            mb = preview_obj.get("modelBaseline") or {}
+            out.append({
+                "kind": "preview",
+                "draftId": name,
+                "caseId": preview_obj.get("caseId") or name,
+                "cardId": preview_obj.get("cardId"),
+                "thesisId": preview_obj.get("thesisId"),
+                "period": preview_obj.get("period") or "",
+                "asOf": preview_obj.get("asOf") or "",
+                "transcriptStatus": "PRE_EARNINGS",
+                "assessment": "PRE_EARNINGS",
+                "decisionTrigger": "PREVIEW_CHECKLIST",
+                "checklistCount": len(preview_obj.get("preEarningsChecklist") or []),
+                "triggeredCount": 0,
+                "warningCount": 0,
+                "baseBefore": mb.get("base"),
+                "baseAfter": None,
+                "baseDriftPct": None,
+                "approved": bool(approved),
+                "approvedAt": (approved or {}).get("approvedAt") if isinstance(approved, dict) else None,
+                "reviewPreview": read_text(os.path.join(ddir, "earnings-preview.md"))[:4500],
+            })
+            continue
+        eo = load_json(os.path.join(ddir, "earnings-output.draft.json"), {}) or {}
         trig = eo.get("triggerEvaluation") or {}
         drift = eo.get("valuationDrift") or {}
         out.append({
+            "kind": "review",
             "draftId": name,
             "caseId": eo.get("caseId") or name,
             "cardId": eo.get("cardId"),
@@ -594,7 +922,7 @@ def approve_draft(root: str, draft_id: str, apply_case: bool = False) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Investor Twin Earnings Review Phase B Runner")
     parser.add_argument("--root", default=REPO_ROOT)
-    parser.add_argument("--mode", required=True, choices=("list-drafts", "outline", "run", "approve"))
+    parser.add_argument("--mode", required=True, choices=("list-drafts", "outline", "run", "preview", "approve"))
     parser.add_argument("--case-id", default="")
     parser.add_argument("--period", default="")
     parser.add_argument("--outline-file", default="")
@@ -625,6 +953,12 @@ def main() -> int:
             else:
                 ol = build_outline(root, args.case_id.strip(), args.period.strip(), has_transcript=bool(transcript_text.strip()))
             res = run_earnings_to_draft(root, ol, model=model, transcript_text=transcript_text, offline_mock=args.offline_mock)
+            print(json.dumps({"ok": True, "result": res}, ensure_ascii=False))
+            return 0
+        if args.mode == "preview":
+            if not args.case_id.strip() or not args.period.strip():
+                raise ValueError("--case-id and --period are required for preview mode")
+            res = run_preview_to_draft(root, args.case_id.strip(), args.period.strip(), model=model, offline_mock=args.offline_mock)
             print(json.dumps({"ok": True, "result": res}, ensure_ascii=False))
             return 0
         if args.mode == "approve":

@@ -2375,8 +2375,12 @@ const WorkflowEngine = {
     let html = '<section class="rc-subcard ic-decision-card" data-investment-decision="1">';
     html += `<div class="section-head-row">
       <h3>Investment Decision｜投資決策紀錄</h3>
-      <span class="it-badge ${hasDecision ? 'it-badge-positive' : 'it-badge-neutral'}">${hasDecision ? '已建立' : '尚未建立'}</span>
+      <div class="section-head-right">
+        <button type="button" class="tv-btn-ai" data-case-decision-memo-btn>📝 產出決策前總檢草稿</button>
+        <span class="it-badge ${hasDecision ? 'it-badge-positive' : 'it-badge-neutral'}">${hasDecision ? '已建立' : '尚未建立'}</span>
+      </div>
     </div>`;
+    html += '<div class="dm-panel" data-case-decision-memo-panel style="display:none"></div>';
     html += hasDecision
       ? `<div class="ic-decision-record">${this.renderDecisionRecord(caseObj.decision)}</div>`
       : '<p class="muted" data-decision-empty="1">尚未建立 Decision（最終投資決策由人工手動確認建立）。</p>';
@@ -3121,6 +3125,10 @@ const WorkflowEngine = {
         }
         await this.renderInvestmentCase(DataEngine.getCase(caseObj.id), container);
       };
+    }
+
+    if (typeof DecisionMemoUI !== 'undefined' && DecisionMemoUI.bindToCaseContainer) {
+      DecisionMemoUI.bindToCaseContainer(caseObj, container);
     }
 
     const savePlaybookBtn = container.querySelector('[data-case-playbook-save]');

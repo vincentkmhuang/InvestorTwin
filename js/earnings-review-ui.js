@@ -1,5 +1,6 @@
 const EarningsReviewUI = (() => {
   let currentOutline = null;
+  let currentMode = 'review'; // 'review' (post-earnings) | 'preview' (pre-earnings, D-017)
   let onApprovedCallback = null;
 
   function el(tag, className, text) {
@@ -101,6 +102,51 @@ const EarningsReviewUI = (() => {
     }
   }
 
+  async function handleRunPreview() {
+    const caseId = String(document.getElementById('erCaseSelect')?.value || '').trim();
+    const period = String(document.getElementById('erPeriodInput')?.value || '').trim();
+    if (!caseId || !period) {
+      setStatus('請選擇 Investment Case 並填入即將公布的財報季度（例如：2026Q4）。', true);
+      return;
+    }
+    setStatus('正在鎖定既有估值基準並執行開獎前公開線索查核（約 20–60 秒，僅寫入本機前瞻草稿）...', false);
+    try {
+      const res = await fetch('/api/earnings-review/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caseId, period })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setStatus(data.message || '產生法說事前前瞻失敗，請確認本機 Gemini API Key。', true);
+        return;
+      }
+      setStatus(`開獎前前瞻對照卡已產出：${data.result?.draftDir}（已鎖定 ${data.result?.checklistCount || 0} 項開獎門檻，開獎後可切回「事後覆盤」逐項對答案）。`, false);
+      await loadDrafts();
+    } catch (err) {
+      setStatus('執行失敗：' + (err?.message || String(err)), true);
+    }
+  }
+
+  function applyModeUI(mode) {
+    currentMode = mode === 'preview' ? 'preview' : 'review';
+    const isPreview = currentMode === 'preview';
+    const reviewTab = document.getElementById('erTabReview');
+    const previewTab = document.getElementById('erTabPreview');
+    const outlineBtn = document.getElementById('erOutlineBtn');
+    const previewBtn = document.getElementById('erPreviewBtn');
+    const tWrap = document.getElementById('erTranscriptWrap');
+    const outlinePanel = document.getElementById('erOutlinePanel');
+    if (reviewTab) reviewTab.classList.toggle('active', !isPreview);
+    if (previewTab) previewTab.classList.toggle('active', isPreview);
+    if (outlineBtn) outlineBtn.style.display = isPreview ? 'none' : '';
+    if (previewBtn) previewBtn.style.display = isPreview ? '' : 'none';
+    if (tWrap) tWrap.style.display = isPreview ? 'none' : '';
+    if (isPreview && outlinePanel) {
+      outlinePanel.style.display = 'none';
+    }
+  }
+
   async function handleRunReview() {
     if (!currentOutline) return;
     const transcriptText = String(document.getElementById('erTranscriptInput')?.value || '').trim();
@@ -165,14 +211,19 @@ const EarningsReviewUI = (() => {
         return;
       }
       drafts.forEach(d => {
+        const isPreview = d.kind === 'preview';
         const card = el('div', 'mr-draft-card');
         const head = el('div', 'mr-draft-head');
         head.appendChild(el('strong', '', `${d.caseId} — ${d.period} (${d.draftId})`));
         const badges = el('span', '');
-        const trigCls = d.decisionTrigger === 'TRIGGER_DECISION_REVIEW'
-          ? 'reva8-risk-badge reva8-risk-high'
-          : (d.decisionTrigger === 'RE_RUN_VALUATION' ? 'reva8-risk-badge reva8-risk-medium' : 'brief-badge brief-badge-verified');
-        badges.appendChild(el('span', trigCls, `${d.assessment}｜${d.decisionTrigger}`));
+        if (isPreview) {
+          badges.appendChild(el('span', 'it-badge it-badge-info', `事前前瞻｜已鎖定 ${d.checklistCount || 0} 項門檻`));
+        } else {
+          const trigCls = d.decisionTrigger === 'TRIGGER_DECISION_REVIEW'
+            ? 'reva8-risk-badge reva8-risk-high'
+            : (d.decisionTrigger === 'RE_RUN_VALUATION' ? 'reva8-risk-badge reva8-risk-medium' : 'brief-badge brief-badge-verified');
+          badges.appendChild(el('span', trigCls, `${d.assessment}｜${d.decisionTrigger}`));
+        }
         if (d.approved) {
           badges.appendChild(document.createTextNode(' '));
           badges.appendChild(el('span', 'brief-badge brief-badge-verified', '已入庫'));
@@ -180,33 +231,47 @@ const EarningsReviewUI = (() => {
         head.appendChild(badges);
         card.appendChild(head);
 
-        const driftText = (d.baseBefore != null && d.baseAfter != null)
-          ? `Base：${d.baseBefore} → ${d.baseAfter} (${((d.baseDriftPct || 0) * 100).toFixed(2)}%)`
-          : '模型未變動';
-        const meta = `逐字稿：${d.transcriptStatus}｜觸發：${d.triggeredCount}T / ${d.warningCount}W｜${driftText}`;
-        card.appendChild(el('p', 'muted mr-draft-meta', meta));
+        if (isPreview) {
+          const meta = `模式：開獎前門檻鎖定（Pre-Earnings）｜既有模型 Base：${d.baseBefore ?? '--'}｜asOf：${d.asOf || '--'}`;
+          card.appendChild(el('p', 'muted mr-draft-meta', meta));
+        } else {
+          const driftText = (d.baseBefore != null && d.baseAfter != null)
+            ? `Base：${d.baseBefore} → ${d.baseAfter} (${((d.baseDriftPct || 0) * 100).toFixed(2)}%)`
+            : '模型未變動';
+          const meta = `逐字稿：${d.transcriptStatus}｜觸發：${d.triggeredCount}T / ${d.warningCount}W｜${driftText}`;
+          card.appendChild(el('p', 'muted mr-draft-meta', meta));
+        }
 
         const details = document.createElement('details');
         details.className = 'mr-draft-preview';
         const summary = document.createElement('summary');
-        summary.textContent = '展開審閱完整季報覆盤報告（earnings-review.md）';
+        summary.textContent = isPreview
+          ? '展開審閱開獎前前瞻對照卡（earnings-preview.md）'
+          : '展開審閱完整季報覆盤報告（earnings-review.md）';
         details.appendChild(summary);
         details.appendChild(el('pre', 'mr-brief-pre', d.reviewPreview || '（無內容）'));
         card.appendChild(details);
 
         const actions = el('div', 'mr-actions');
-        const caseLbl = el('label', 'mr-inline-check');
-        const caseChk = document.createElement('input');
-        caseChk.type = 'checkbox';
-        caseChk.checked = true;
-        caseLbl.appendChild(caseChk);
-        caseLbl.appendChild(document.createTextNode(' 同步更新 Investment Case 估值實績（需通過 model-audit）'));
-        actions.appendChild(caseLbl);
+        if (isPreview) {
+          const approveBtn = el('button', 'mr-btn-primary', d.approved ? '再次核准寫入前瞻筆記' : '核准寫入研究卡前瞻筆記（Human Gate）');
+          approveBtn.type = 'button';
+          approveBtn.onclick = () => handleApproveDraft(d.draftId, false);
+          actions.appendChild(approveBtn);
+        } else {
+          const caseLbl = el('label', 'mr-inline-check');
+          const caseChk = document.createElement('input');
+          caseChk.type = 'checkbox';
+          caseChk.checked = true;
+          caseLbl.appendChild(caseChk);
+          caseLbl.appendChild(document.createTextNode(' 同步更新 Investment Case 估值實績（需通過 model-audit）'));
+          actions.appendChild(caseLbl);
 
-        const approveBtn = el('button', 'mr-btn-primary', d.approved ? '再次核准同步更新' : '核准入庫覆盤證據（Human Gate）');
-        approveBtn.type = 'button';
-        approveBtn.onclick = () => handleApproveDraft(d.draftId, caseChk.checked);
-        actions.appendChild(approveBtn);
+          const approveBtn = el('button', 'mr-btn-primary', d.approved ? '再次核准同步更新' : '核准入庫覆盤證據（Human Gate）');
+          approveBtn.type = 'button';
+          approveBtn.onclick = () => handleApproveDraft(d.draftId, caseChk.checked);
+          actions.appendChild(approveBtn);
+        }
 
         card.appendChild(actions);
         listEl.appendChild(card);
@@ -222,15 +287,25 @@ const EarningsReviewUI = (() => {
     if (!container) return;
     container.innerHTML = '';
 
+    const modeTabs = el('div', 'er-mode-tabs');
+    modeTabs.id = 'erModeTabs';
+    modeTabs.innerHTML = `
+      <button type="button" id="erTabReview" class="er-mode-tab active">📊 事後覆盤（財報公布後）</button>
+      <button type="button" id="erTabPreview" class="er-mode-tab">📋 法說前瞻（財報公布前｜D-017）</button>
+    `;
+    container.appendChild(modeTabs);
+
     const formRow = el('div', 'mr-form-row');
     formRow.innerHTML = `
       <select id="erCaseSelect"></select>
       <input id="erPeriodInput" type="text" placeholder="財報季度（例如：2026Q4）" style="max-width:200px">
       <button type="button" id="erOutlineBtn" class="mr-btn-primary">步驟 1：產生季報覆盤大綱</button>
+      <button type="button" id="erPreviewBtn" class="tv-btn-ai" style="display:none">📋 產生開獎前前瞻對照卡（Pre-Earnings）</button>
     `;
     container.appendChild(formRow);
 
     const tWrap = el('label', 'mr-block-label', '可選：貼上法說會逐字稿或簡報重點（不填則走免費公開來源查核，並誠實標註 PARTIAL / NO_TRANSCRIPT）');
+    tWrap.id = 'erTranscriptWrap';
     const tArea = document.createElement('textarea');
     tArea.id = 'erTranscriptInput';
     tArea.rows = 3;
@@ -262,7 +337,11 @@ const EarningsReviewUI = (() => {
     draftSec.appendChild(draftList);
     container.appendChild(draftSec);
 
+    document.getElementById('erTabReview').onclick = () => applyModeUI('review');
+    document.getElementById('erTabPreview').onclick = () => applyModeUI('preview');
     document.getElementById('erOutlineBtn').onclick = handleGenerateOutline;
+    document.getElementById('erPreviewBtn').onclick = handleRunPreview;
+    applyModeUI('review');
     populateCasesSelect(options?.cases || []);
     await loadDrafts();
   }
