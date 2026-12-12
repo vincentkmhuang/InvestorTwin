@@ -66,6 +66,7 @@
 
   /* Typography Scale & Families */
   --it-font-sans: 'Segoe UI', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+  --it-font-num: 'Segoe UI', Arial, 'Microsoft JhengHei', sans-serif;
   --it-font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, SFMono-Regular, monospace;
   --it-text-page-title: 24px;
   --it-text-section-title: 18px;
@@ -2604,8 +2605,7 @@ html { scroll-behavior: smooth; }
 
 /* ==========================================================================
    Morning Brief Rev ds15（使用者回饋）
-   市場溫度改十格淺色方格（不顯示來源）；全球／台灣新聞桌機左右對稱、
-   手機維持單欄；Brief 字型可切換正黑體／標楷體／宋體並記住選擇。
+   市場溫度改十格淺色方格（不顯示來源）；全球／台灣新聞桌機左右對稱、手機維持單欄。
    ========================================================================== */
 
 /* --- 市場溫度：10 格淺色方格 --- */
@@ -2621,10 +2621,6 @@ html { scroll-behavior: smooth; }
   border: 1px solid var(--it-border-subtle);
   border-radius: 10px;
 }
-.brief-market-tile[data-market="tw"][data-dir="up"] { background: var(--it-tw-up-bg); }
-.brief-market-tile[data-market="tw"][data-dir="down"] { background: var(--it-tw-down-bg); }
-.brief-market-tile[data-market="intl"][data-dir="up"] { background: var(--it-intl-up-bg); }
-.brief-market-tile[data-market="intl"][data-dir="down"] { background: var(--it-intl-down-bg); }
 .brief-market-tile-name {
   font-size: 12.5px;
   font-weight: 600;
@@ -2633,23 +2629,23 @@ html { scroll-behavior: smooth; }
   overflow-wrap: anywhere;
 }
 .brief-market-tile-value {
+  font-family: var(--it-font-num);
   margin: 3px 0 2px;
   font-size: clamp(15px, 1.7vw, 19px);
   font-weight: 700;
   line-height: 1.25;
   color: var(--it-text-primary);
-  white-space: nowrap;
 }
 .brief-market-tile-value.reva2-missing { font-size: var(--it-text-xs); white-space: normal; }
 .brief-market-tile-foot {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
-.brief-market-tile-change { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.brief-market-tile-change { font-family: var(--it-font-num); font-size: 13px; font-weight: 700; }
 .brief-market-tile-change.reva2-missing { font-size: 11px; font-weight: 600; white-space: normal; }
-.brief-market-tile-asof { font-size: 11px; color: var(--it-text-subtle); white-space: nowrap; }
+.brief-market-tile-asof { font-family: var(--it-font-num); font-size: 11px; color: var(--it-text-subtle); white-space: nowrap; }
 
 /* --- 全球／台灣新聞：桌機左右對稱 --- */
 .brief-news-pair {
@@ -2675,45 +2671,6 @@ html { scroll-behavior: smooth; }
   font-size: 14px;
 }
 
-/* --- 字型切換 --- */
-.brief-font-picker {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px 0 12px;
-  color: var(--it-text-muted);
-  font-size: var(--it-text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.brief-font-picker select {
-  min-height: 34px;
-  padding: 4px 8px;
-  border: 1px solid var(--it-border-subtle);
-  border-radius: var(--it-radius-pill);
-  background: var(--it-bg-surface);
-  color: var(--it-text-secondary);
-  font-size: var(--it-text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-#brief.morning-brief[data-font="kai"] {
-  font-family: 'DFKai-SB', 'KaiTi', 'BiauKai', '標楷體', serif;
-}
-#brief.morning-brief[data-font="ming"] {
-  font-family: 'PMingLiU', 'MingLiU', '新細明體', 'Noto Serif TC', serif;
-}
-/* 標楷體／宋體視覺字面較小，正文微放大補償 */
-#brief.morning-brief[data-font="kai"] .brief-core-lead,
-#brief.morning-brief[data-font="ming"] .brief-core-lead { font-size: 18px; }
-#brief.morning-brief[data-font="kai"] .reva2-news-summary,
-#brief.morning-brief[data-font="kai"] .reva2-news-impact,
-#brief.morning-brief[data-font="ming"] .reva2-news-summary,
-#brief.morning-brief[data-font="ming"] .reva2-news-impact { font-size: 15px; }
-#brief.morning-brief[data-font="kai"] .brief-today-row,
-#brief.morning-brief[data-font="ming"] .brief-today-row { font-size: 14.5px; }
-
 @media (max-width: 768px) {
   .brief-market-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .brief-market-tile { padding: 12px; }
@@ -2722,6 +2679,4 @@ html { scroll-behavior: smooth; }
   .brief-news-pair > .box { padding: 18px 16px; scroll-margin-top: 124px; }
   .brief-news-pair .reva2-news-card { margin-left: 36px; }
   .brief-news-pair .brief-rank-pill { left: -36px; }
-  #brief.morning-brief[data-font="kai"] .brief-core-lead,
-  #brief.morning-brief[data-font="ming"] .brief-core-lead { font-size: 17px; }
 }

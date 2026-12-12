@@ -25,7 +25,7 @@ const DataEngine = {
     { id: 'WTI', name: 'WTI 西德州原油期貨' },
     { id: 'Brent', name: 'Brent 布蘭特原油期貨' },
     { id: 'Gold', name: '黃金現貨' },
-    { id: 'Bitcoin', name: '幣安交易所Bitcoin價格' },
+    { id: 'Bitcoin', name: 'Bitcoin 價格（幣安）' },
     { id: 'US10Y', name: '美國 10 年期公債殖利率' }
   ],
 
@@ -549,7 +549,7 @@ const DataEngine = {
         tile.appendChild(el);
         return el;
       };
-      add('brief-market-tile-name', row.name);
+      add('brief-market-tile-name', String(row.name || '').replace('優先）', '）'));
       const valueText = this.reva2Display(row.value);
       const valueEl = add('brief-market-tile-value it-num', valueText);
       if (valueText === this.REVA2_MISSING) valueEl.classList.add('reva2-missing');
