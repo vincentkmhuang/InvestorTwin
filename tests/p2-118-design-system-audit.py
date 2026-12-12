@@ -46,13 +46,13 @@ def main() -> int:
     ):
         assert req in css_text, f"Missing required CSS rule: {req}"
 
-    # Verify Morning Brief table market-convention & tabular alignment wiring
+    # Verify Morning Brief market tiles market-convention & tabular alignment wiring
     engine_js = open(os.path.join(REPO_ROOT, "js", "data-engine.js"), encoding="utf-8").read()
-    for token in ("detectDeltaDirection", "marketConvention", "it-num-right", "td.dataset.market"):
+    for token in ("detectDeltaDirection", "marketConvention", "brief-market-tile", "tile.dataset.market"):
         assert token in engine_js, f"Missing market-convention wiring in data-engine.js: {token}"
 
     index_html = open(os.path.join(REPO_ROOT, "index.html"), encoding="utf-8").read()
-    assert 'class="it-num-right"' in index_html
+    assert 'class="brief-market-tiles"' in index_html
 
     print(f"PASS: Design System V1.0 verified ({len(tokens)} CSS variables, 0 hardcoded hex values outside :root, market-convention delta & tabular-nums active).")
     return 0

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Investor Twin v2.0</title>
-<link rel="stylesheet" href="style.css?v=ds13"></head>
+<link rel="stylesheet" href="style.css?v=ds16"></head>
 <body>
 <aside>
 <h2>投資雙胞胎</h2>
@@ -24,6 +24,15 @@
 <h1 id="title">Morning Brief</h1>
 
 <div id="brief" class="page morning-brief" data-morning-brief="1">
+<nav class="brief-toc" aria-label="Morning Brief 章節導覽">
+<a href="#briefExecutiveSummary">摘要</a>
+<a href="#briefThreeThings">今日三件事</a>
+<a href="#briefMarketTemperature">市場溫度</a>
+<a href="#briefGlobalMarket">全球新聞</a>
+<a href="#briefTaiwanMarket">台灣新聞</a>
+<a href="#briefMacroLens">總經觀點</a>
+<a href="#briefUpcomingEvents">後續事件</a>
+</nav>
 <section class="box brief-hero" id="briefExecutiveSummary">
 <div class="section-head-row brief-hero-head">
 <div class="section-head-main">
@@ -39,11 +48,6 @@
 <button type="button" class="mr-btn-primary" onclick="showPage('today')">前往今日工作台 →</button>
 <button type="button" class="mr-btn-secondary" onclick="showPage('queue')">檢視研究佇列</button>
 </div>
-<div class="brief-hero-jump-group">
-<a href="#briefMarketTemperature" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefMarketTemperature')?.scrollIntoView({behavior:'smooth',block:'start'})">市場資訊表</a>
-<a href="#briefUpcomingEvents" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefUpcomingEvents')?.scrollIntoView({behavior:'smooth',block:'start'})">後續重要事件</a>
-<a href="#briefMacroLens" class="brief-jump-pill" onclick="event.preventDefault();document.getElementById('briefMacroLens')?.scrollIntoView({behavior:'smooth',block:'start'})">總經觀點</a>
-</div>
 </div>
 </section>
 
@@ -57,27 +61,15 @@
 
 <section class="box" id="briefMarketTemperature">
 <div class="section-head-row">
-<h2>市場溫度與資訊表</h2>
+<h2>市場溫度</h2>
 <span class="it-badge it-badge-neutral">固定 10 項指標 · 缺漏不猜補</span>
 </div>
 <p id="morningMarketTemperatureNote" class="morning-brief-summary brief-temp-note" style="white-space:pre-wrap"></p>
-<div class="reva2-table-wrap">
-<table id="morningRevA2MarketTable" class="reva2-market-table">
-<thead>
-<tr>
-<th>指標</th>
-<th class="it-num-right">最新值／收盤</th>
-<th class="it-num-right">當日漲跌</th>
-<th>資料時間</th>
-<th>來源</th>
-</tr>
-</thead>
-<tbody></tbody>
-</table>
-</div>
+<div id="morningRevA2MarketTable" class="brief-market-tiles" role="list" aria-label="市場溫度十項指標"></div>
 <div id="morningMarketTemperature" class="morning-market"></div>
 </section>
 
+<div class="brief-news-pair">
 <section class="box" id="briefGlobalMarket">
 <div class="section-head-row">
 <h2>全球重點新聞</h2>
@@ -97,6 +89,7 @@
 <p id="morningTaiwanMarket" class="sr-only" aria-hidden="true"></p>
 <ul id="morningTaiwanNews"></ul>
 </section>
+</div>
 
 <section class="box" id="briefMacroLens">
 <div class="section-head-row">
@@ -347,7 +340,7 @@
 <div id="portfolioReviewRoot"></div>
 </div>
 
-<script src="js/data-engine.js?v=ds7"></script>
+<script src="js/data-engine.js?v=ds16"></script>
 <script src="js/workflow-engine.js?v=ds11"></script>
 <script src="js/knowledge-engine.js?v=005c5"></script>
 <script src="js/investment-meaning-gate.js?v=012tw6"></script>
@@ -360,5 +353,5 @@
 <script src="js/decision-memo-ui.js?v=ds11"></script>
 <script src="js/portfolio-ui.js?v=ds12"></script>
 <script src="js/queue-screen-ui.js?v=ds9"></script>
-<script src="app.js?v=ds13"></script>
+<script src="app.js?v=ds16"></script>
 </main></body></html>

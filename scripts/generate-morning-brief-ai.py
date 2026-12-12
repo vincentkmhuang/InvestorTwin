@@ -56,7 +56,7 @@ MARKET_TABLE_SPEC = (
     ("WTI", "WTI 西德州原油期貨"),
     ("Brent", "Brent 布蘭特原油期貨"),
     ("Gold", "黃金現貨"),
-    ("Bitcoin", "Bitcoin 價格（幣安優先）"),
+    ("Bitcoin", "Bitcoin 價格（幣安）"),
     ("US10Y", "美國 10 年期公債殖利率"),
 )
 

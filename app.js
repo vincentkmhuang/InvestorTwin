@@ -284,7 +284,7 @@ async function loadVersionInfo() {
 function showPage(id, options) {
   document.querySelectorAll('.page').forEach(p => p.style.display = 'none');
   const pageEl = document.getElementById(id);
-  if (pageEl) pageEl.style.display = (id === 'brief') ? 'grid' : 'block';
+  if (pageEl) pageEl.style.display = 'block';
   if (id === 'portfolio' && typeof PortfolioUI !== 'undefined') {
     PortfolioUI.render();
   }

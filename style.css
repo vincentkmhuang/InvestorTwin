@@ -66,6 +66,7 @@
 
   /* Typography Scale & Families */
   --it-font-sans: 'Segoe UI', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+  --it-font-num: 'Segoe UI', Arial, 'Microsoft JhengHei', sans-serif;
   --it-font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, SFMono-Regular, monospace;
   --it-text-page-title: 24px;
   --it-text-section-title: 18px;
@@ -86,6 +87,7 @@
   --it-radius-lg: 10px;
   --it-radius-pill: 999px;
   --it-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
+  --it-shadow-elevated: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.05);
   --it-shadow-subtle: 0 1px 1px rgba(15, 23, 42, 0.04);
 }
 
@@ -2214,4 +2216,467 @@ li { cursor: pointer; margin: 6px 0; overflow-wrap: anywhere; word-break: break-
   #cases > #modelBuilderWorkflowBox,
   #cases > #earningsReviewWorkflowBox { grid-column: 1 / -1; }
   .explorer-grid { grid-template-columns: 120px minmax(0, 1fr); }
+}
+
+/* ==========================================================================
+   Morning Brief — Reading-First Rev (ds14)
+   單欄閱讀流取代雙欄鋸齒排版；去卡片套卡片；正文放大、行長受控；
+   手機：市場表逐列重排、觸控目標 ≥40px、章節導覽黏性置頂。
+   只覆寫 Brief 範圍，不改資料合約與其他頁面。
+   ========================================================================== */
+html { scroll-behavior: smooth; }
+
+/* --- 版面：單欄、寬度與 Today 工作台對齊 --- */
+#brief.morning-brief {
+  display: block;
+  max-width: 1040px;
+  font-size: 15px;
+}
+#brief.morning-brief > .box {
+  margin-bottom: 20px;
+  padding: 24px 28px;
+  border-radius: 12px;
+  scroll-margin-top: 76px;
+}
+#brief.morning-brief .section-head-row { margin-bottom: 14px; }
+#brief.morning-brief .box h2 { font-size: 20px; letter-spacing: .01em; }
+#brief.morning-brief .section-head-row > .it-badge {
+  background: transparent;
+  color: var(--it-text-muted);
+  font-weight: 500;
+  padding-right: 0;
+}
+
+/* --- 章節導覽（黏性） --- */
+.brief-toc {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  margin-bottom: 16px;
+  padding: 5px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--it-bg-canvas) 94%, transparent);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: var(--it-radius-pill);
+  box-shadow: var(--it-shadow-subtle);
+  backdrop-filter: blur(8px);
+}
+.brief-toc::-webkit-scrollbar { display: none; }
+.brief-toc a {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  text-align: center;
+  border-radius: var(--it-radius-pill);
+  color: var(--it-text-secondary);
+  font-size: var(--it-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brief-toc a:hover { background: var(--it-accent-primary-soft); color: var(--it-accent-primary); }
+.brief-toc a:focus-visible { outline: 2px solid var(--it-accent-primary); outline-offset: 1px; }
+
+/* --- Hero 摘要：導言放大、行長受控，焦點卡去盒子 --- */
+#brief.morning-brief .brief-hero { padding: 28px; }
+.brief-core-lead {
+  max-width: 44em;
+  font-size: 17px;
+  line-height: 1.8;
+}
+.brief-focus-grid { gap: 20px; margin-top: 18px; }
+.brief-focus-card {
+  background: transparent;
+  border: none;
+  border-top: 3px solid var(--it-border-strong);
+  border-radius: 0;
+  padding: 12px 2px 0;
+  gap: 8px;
+}
+.brief-focus-card:first-child { border-top-color: var(--it-accent-primary); }
+.brief-focus-body { font-size: 14.5px; line-height: 1.72; }
+.brief-hero-actions { margin-top: 20px; }
+.brief-hero-cta-group .mr-btn-primary,
+.brief-hero-cta-group .mr-btn-secondary { min-height: 40px; padding: 8px 16px; }
+
+/* --- Today's 3 Things：保留卡片供掃讀比較，內文標籤欄對齊 --- */
+#morningTodaysThreeThings {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+.brief-today-card {
+  background: var(--it-bg-surface-tint);
+  border-radius: 12px;
+  padding: 18px;
+  gap: 10px;
+}
+.brief-today-headline { font-size: 16px; line-height: 1.5; }
+.brief-today-row {
+  font-size: 14px;
+  line-height: 1.68;
+  color: var(--it-text-body);
+}
+.brief-today-label {
+  display: block;
+  margin: 0 0 2px;
+  color: var(--it-text-muted);
+}
+.brief-today-evidence { font-size: var(--it-text-xs); line-height: 1.6; }
+.brief-today-next { padding-top: 10px; }
+
+/* --- 市場表：去直格線，漲跌欄整欄上色供掃讀 --- */
+.brief-temp-note {
+  max-width: 48em;
+  font-size: 14.5px;
+  line-height: 1.72;
+  color: var(--it-text-body);
+}
+.reva2-table-wrap { overflow-x: visible; }
+.reva2-market-table {
+  table-layout: fixed;
+  border: none;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14.5px;
+}
+.reva2-market-table th, .reva2-market-table td {
+  border-right: none;
+  padding: 11px 12px;
+}
+.reva2-market-table thead th {
+  background: transparent;
+  border-bottom: 2px solid var(--it-border-strong);
+  color: var(--it-text-muted);
+  padding-top: 4px;
+}
+.reva2-market-table tbody tr:nth-child(even) { background: transparent; }
+.reva2-market-table tbody tr:hover { background: var(--it-bg-canvas); }
+.reva2-market-table tbody th { font-size: 14.5px; white-space: normal; }
+.reva2-market-table thead th:nth-child(1) { width: 32%; }
+.reva2-market-table thead th:nth-child(2) { width: 19%; }
+.reva2-market-table thead th:nth-child(3) { width: 15%; }
+.reva2-market-table thead th:nth-child(4) { width: 17%; }
+.reva2-market-table thead th:nth-child(5) { width: 17%; }
+.reva2-market-table td:nth-child(2) {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--it-text-primary);
+}
+.reva2-market-table td:nth-child(3) { font-weight: 700; white-space: nowrap; }
+.reva2-market-table td[data-market="tw"][data-dir="up"] { background: var(--it-tw-up-bg); }
+.reva2-market-table td[data-market="tw"][data-dir="down"] { background: var(--it-tw-down-bg); }
+.reva2-market-table td[data-market="intl"][data-dir="up"] { background: var(--it-intl-up-bg); }
+.reva2-market-table td[data-market="intl"][data-dir="down"] { background: var(--it-intl-down-bg); }
+.reva2-market-table td:nth-child(4),
+.reva2-market-table td:nth-child(5) {
+  font-size: var(--it-text-xs);
+  color: var(--it-text-muted);
+  white-space: nowrap;
+}
+.reva2-market-table td.reva2-missing { font-size: var(--it-text-xs); white-space: normal; }
+.morning-market { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.morning-market-item { padding: 12px; }
+.morning-market-value { font-size: 18px; }
+
+/* --- 新聞清單：去卡片，名次進左側欄，摘要／影響標籤欄對齊 --- */
+.reva2-news-list, .reva2-upcoming-list { margin: 0; }
+.reva2-news-card {
+  margin: 0 0 0 52px;
+  padding: 18px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--it-border-subtle);
+  border-radius: 0;
+}
+.reva2-news-card:first-child { padding-top: 6px; }
+.reva2-news-card:last-child { border-bottom: none; padding-bottom: 4px; }
+.reva2-news-card:hover { box-shadow: none; }
+.reva2-news-title { position: relative; font-size: 16.5px; line-height: 1.5; margin-bottom: 4px; }
+.brief-rank-pill {
+  position: absolute;
+  left: -52px;
+  top: 0;
+  margin-right: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--it-text-subtle);
+  font-size: 17px;
+  font-weight: 700;
+}
+.reva2-news-meta, .reva2-upcoming-meta { font-size: 12.5px; margin-bottom: 8px; }
+.reva2-news-summary, .reva2-news-impact,
+.reva2-upcoming-why, .brief-verify-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  max-width: 56em;
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  line-height: 1.72;
+  color: var(--it-text-body);
+}
+.brief-inline-tag {
+  margin-right: 0;
+  padding: 1px 0;
+  background: transparent;
+  color: var(--it-text-muted);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+.brief-inline-tag-impact { background: transparent; color: var(--it-accent-primary); }
+.reva8-research-pill { min-height: 32px; padding: 5px 12px; font-size: 12px; }
+
+/* --- 總經觀點：維度雙欄去盒子，判讀改左邊條引文 --- */
+.reva8-macro-dims {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 28px;
+  margin: 0 0 16px;
+}
+.reva8-macro-dim-item {
+  margin: 0;
+  padding: 12px 0;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--it-border-subtle);
+  border-radius: 0;
+  font-size: 14.5px;
+  line-height: 1.72;
+}
+.reva8-macro-dim-item strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--it-text-primary);
+  font-size: 14px;
+}
+.reva8-causal-chain { padding: 14px 16px; font-size: 14.5px; line-height: 1.72; }
+.reva2-interpretation {
+  max-width: 50em;
+  margin-top: 16px;
+  padding: 2px 0 2px 16px;
+  background: transparent;
+  border: none;
+  border-left: 3px solid var(--it-bg-sidebar);
+  border-radius: 0;
+  font-size: 15px;
+  line-height: 1.78;
+}
+.reva2-disclaimer { margin-top: 10px !important; }
+
+/* --- 後續事件：去卡片，日期／風險徽章保留 --- */
+.reva2-upcoming-card {
+  margin: 0;
+  padding: 16px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--it-border-subtle);
+  border-radius: 0;
+}
+.reva2-upcoming-card:first-child { padding-top: 6px; }
+.reva2-upcoming-card:last-child { border-bottom: none; padding-bottom: 4px; }
+.reva2-upcoming-card:hover { box-shadow: none; }
+.reva2-upcoming-title { font-size: 16px; line-height: 1.55; margin-bottom: 4px; }
+.reva8-watch-reminder { padding: 12px 14px; font-size: 14.5px; line-height: 1.7; }
+.brief-preview-box { max-width: 50em; margin-left: 52px; padding: 12px 14px; }
+.brief-preview-list { font-size: var(--it-text-sm); line-height: 1.65; }
+
+/* --- Legacy 模式（非 Rev A8）同步閱讀節奏 --- */
+.brief-scan-card {
+  margin: 0;
+  padding: 16px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--it-border-subtle);
+  border-radius: 0;
+}
+.brief-exec-cards { gap: 0; }
+.brief-scan-what { font-size: 16.5px; line-height: 1.5; }
+.brief-scan-why { font-size: 14.5px; line-height: 1.7; color: var(--it-text-body); }
+
+/* ==========================================================================
+   手機直向（≤768px）：導覽黏性、市場表逐列重排、觸控目標放大
+   ========================================================================== */
+@media (max-width: 768px) {
+  aside {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    padding: 8px 10px;
+  }
+  .nav { padding: 9px 11px; font-size: var(--it-text-sm); }
+  main { padding: 12px; }
+  #brief.morning-brief { font-size: 15px; }
+  #brief.morning-brief > .box {
+    margin-bottom: 14px;
+    padding: 18px 16px;
+    scroll-margin-top: 124px;
+  }
+  #brief.morning-brief .box h2 { font-size: 18px; }
+  #brief.morning-brief .section-head-row > .it-badge { display: none; }
+  .brief-toc { top: 58px; margin-bottom: 12px; }
+  .brief-toc a { flex: 0 0 auto; padding: 9px 13px; }
+  #brief.morning-brief .brief-hero { padding: 20px 16px; }
+  .brief-core-lead { font-size: 16px; line-height: 1.78; }
+  .brief-focus-grid { grid-template-columns: 1fr; gap: 14px; }
+  .brief-hero-actions { flex-direction: column; align-items: stretch; }
+  .brief-hero-cta-group { display: flex; }
+  .brief-hero-cta-group .mr-btn-primary,
+  .brief-hero-cta-group .mr-btn-secondary { flex: 1; min-height: 44px; }
+  #morningTodaysThreeThings { grid-template-columns: 1fr; }
+  .brief-today-card { padding: 16px; }
+
+  /* 市場表：每列重排為「指標／值／漲跌」＋次行「時間／來源」，免橫向捲動 */
+  .reva2-market-table thead { display: none; }
+  .reva2-market-table, .reva2-market-table tbody { display: block; }
+  .reva2-market-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name value change"
+      "asof source source";
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 2px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--it-border-subtle);
+  }
+  .reva2-market-table tbody tr:last-child { border-bottom: none; }
+  .reva2-market-table th, .reva2-market-table td {
+    border-bottom: none;
+    padding: 0;
+  }
+  .reva2-market-table tbody th { grid-area: name; font-size: 14.5px; }
+  .reva2-market-table thead th:nth-child(1) { width: 32%; }
+.reva2-market-table thead th:nth-child(2) { width: 19%; }
+.reva2-market-table thead th:nth-child(3) { width: 15%; }
+.reva2-market-table thead th:nth-child(4) { width: 17%; }
+.reva2-market-table thead th:nth-child(5) { width: 17%; }
+.reva2-market-table td:nth-child(2) { grid-area: value; font-size: 15px; }
+  .reva2-market-table td:nth-child(3) {
+    grid-area: change;
+    padding: 2px 8px;
+    border-radius: var(--it-radius-pill);
+    font-size: var(--it-text-sm);
+  }
+  .reva2-market-table td:nth-child(4) { grid-area: asof; font-size: 11.5px; }
+  .reva2-market-table td:nth-child(5) {
+    grid-area: source;
+    font-size: 11.5px;
+    text-align: right;
+  }
+  .morning-market { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .reva2-news-card { margin-left: 36px; padding: 16px 0; }
+  .brief-rank-pill { left: -36px; font-size: 15px; }
+  .reva2-news-title { font-size: 16px; }
+  .reva2-news-summary, .reva2-news-impact,
+  .reva2-upcoming-why, .brief-verify-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    font-size: 14.5px;
+  }
+  .reva8-macro-dims { grid-template-columns: 1fr; }
+  .brief-preview-box { margin-left: 0; }
+  .reva8-research-pill { min-height: 36px; }
+}
+
+/* 手機橫向：維持單欄閱讀，導覽列貼齊頂部 */
+@media (max-width: 900px) and (orientation: landscape) {
+  #brief.morning-brief { max-width: none; }
+  #brief.morning-brief > .box { padding: 18px 20px; scroll-margin-top: 64px; }
+  .brief-toc { top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+@media print {
+  aside, .brief-toc, .brief-hero-actions { display: none !important; }
+  body { display: block; background: var(--it-bg-surface); }
+  main { padding: 0; }
+  #brief.morning-brief { max-width: none; }
+  #brief.morning-brief > .box { box-shadow: none; break-inside: avoid-page; }
+}
+
+/* ==========================================================================
+   Morning Brief Rev ds15（使用者回饋）
+   市場溫度改十格淺色方格（不顯示來源）；全球／台灣新聞桌機左右對稱、手機維持單欄。
+   ========================================================================== */
+
+/* --- 市場溫度：10 格淺色方格 --- */
+.brief-market-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.brief-market-tile {
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--it-bg-canvas);
+  border: 1px solid var(--it-border-subtle);
+  border-radius: 10px;
+}
+.brief-market-tile-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--it-text-muted);
+  overflow-wrap: anywhere;
+}
+.brief-market-tile-value {
+  font-family: var(--it-font-num);
+  margin: 3px 0 2px;
+  font-size: clamp(15px, 1.7vw, 19px);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--it-text-primary);
+}
+.brief-market-tile-value.reva2-missing { font-size: var(--it-text-xs); white-space: normal; }
+.brief-market-tile-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.brief-market-tile-change { font-family: var(--it-font-num); font-size: 13px; font-weight: 700; }
+.brief-market-tile-change.reva2-missing { font-size: 11px; font-weight: 600; white-space: normal; }
+.brief-market-tile-asof { font-family: var(--it-font-num); font-size: 11px; color: var(--it-text-subtle); white-space: nowrap; }
+
+/* --- 全球／台灣新聞：桌機左右對稱 --- */
+.brief-news-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+  margin-bottom: 20px;
+}
+.brief-news-pair > .box {
+  margin-bottom: 0;
+  padding: 24px 24px;
+  border-radius: 12px;
+  scroll-margin-top: 76px;
+  min-width: 0;
+}
+.brief-news-pair .reva2-news-card { margin-left: 40px; }
+.brief-news-pair .brief-rank-pill { left: -40px; font-size: 15px; }
+.brief-news-pair .reva2-news-title { font-size: 16px; }
+.brief-news-pair .reva2-news-summary,
+.brief-news-pair .reva2-news-impact {
+  grid-template-columns: 40px minmax(0, 1fr);
+  font-size: 14px;
+}
+
+@media (max-width: 768px) {
+  .brief-market-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brief-market-tile { padding: 12px; }
+  .brief-market-tile-value { font-size: 17px; }
+  .brief-news-pair { grid-template-columns: 1fr; gap: 14px; margin-bottom: 14px; }
+  .brief-news-pair > .box { padding: 18px 16px; scroll-margin-top: 124px; }
+  .brief-news-pair .reva2-news-card { margin-left: 36px; }
+  .brief-news-pair .brief-rank-pill { left: -36px; }
 }

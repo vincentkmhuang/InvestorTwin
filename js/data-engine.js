@@ -25,7 +25,7 @@ const DataEngine = {
     { id: 'WTI', name: 'WTI 西德州原油期貨' },
     { id: 'Brent', name: 'Brent 布蘭特原油期貨' },
     { id: 'Gold', name: '黃金現貨' },
-    { id: 'Bitcoin', name: '幣安交易所Bitcoin價格' },
+    { id: 'Bitcoin', name: 'Bitcoin 價格（幣安）' },
     { id: 'US10Y', name: '美國 10 年期公債殖利率' }
   ],
 
@@ -527,43 +527,49 @@ const DataEngine = {
   },
 
   renderRevA2MarketTable(data) {
-    const table = document.getElementById('morningRevA2MarketTable');
-    const body = table && table.tBodies && table.tBodies[0]
-      ? table.tBodies[0]
-      : (table ? table.querySelector('tbody') : null);
-    if (!body) return;
-    body.innerHTML = '';
+    const host = document.getElementById('morningRevA2MarketTable');
+    if (!host) return;
+    host.innerHTML = '';
     this.resolveRevA2MarketTable(data).forEach((row) => {
-      const tr = document.createElement('tr');
       const isTaiwan = String(row.id || '').toUpperCase() === 'TAIEX' || /台灣|台股/.test(String(row.name || ''));
       const marketConvention = isTaiwan ? 'tw' : 'intl';
-      const cells = [
-        row.name,
-        this.reva2Display(row.value),
-        this.reva2Display(row.changeDoD),
-        this.reva2Display(row.asOf),
-        this.reva2Display(row.source)
-      ];
-      cells.forEach((value, index) => {
-        const td = document.createElement(index === 0 ? 'th' : 'td');
-        if (index === 0) td.scope = 'row';
-        td.textContent = value;
-        const isMissing = index > 0 && (value === this.REVA2_MISSING || value === '[UNSOURCED]');
-        if (index === 1 || index === 2) {
-          td.classList.add('it-num', 'it-num-right');
-        }
-        if (isMissing) {
-          td.classList.add('reva2-missing');
-        } else if (index === 2) {
-          const dir = this.detectDeltaDirection(value);
-          if (dir) {
-            td.dataset.market = marketConvention;
-            td.dataset.dir = dir;
-          }
-        }
-        tr.appendChild(td);
-      });
-      body.appendChild(tr);
+      const tile = document.createElement('div');
+      tile.className = 'brief-market-tile';
+      tile.setAttribute('role', 'listitem');
+      const changeText = this.reva2Display(row.changeDoD);
+      const dir = changeText === this.REVA2_MISSING ? null : this.detectDeltaDirection(changeText);
+      if (dir) {
+        tile.dataset.market = marketConvention;
+        tile.dataset.dir = dir;
+      }
+      const add = (className, text) => {
+        const el = document.createElement('div');
+        el.className = className;
+        el.textContent = text;
+        tile.appendChild(el);
+        return el;
+      };
+      add('brief-market-tile-name', String(row.name || '').replace('優先）', '）'));
+      const valueText = this.reva2Display(row.value);
+      const valueEl = add('brief-market-tile-value it-num', valueText);
+      if (valueText === this.REVA2_MISSING) valueEl.classList.add('reva2-missing');
+      const foot = document.createElement('div');
+      foot.className = 'brief-market-tile-foot';
+      const changeEl = document.createElement('span');
+      changeEl.className = 'brief-market-tile-change it-num';
+      changeEl.textContent = changeText;
+      if (changeText === this.REVA2_MISSING) changeEl.classList.add('reva2-missing');
+      else if (dir) {
+        changeEl.dataset.market = marketConvention;
+        changeEl.dataset.dir = dir;
+      }
+      const asOfEl = document.createElement('span');
+      asOfEl.className = 'brief-market-tile-asof it-num';
+      asOfEl.textContent = this.reva2Display(row.asOf);
+      foot.appendChild(changeEl);
+      foot.appendChild(asOfEl);
+      tile.appendChild(foot);
+      host.appendChild(tile);
     });
   },
 
@@ -576,7 +582,7 @@ const DataEngine = {
       dimsEl.innerHTML = '';
       const dims = Array.isArray(macro.dimensions) ? macro.dimensions : [];
       if (dims.length) {
-        dimsEl.style.display = 'block';
+        dimsEl.style.display = '';
         dims.forEach((dim) => {
           const li = document.createElement('li');
           li.className = 'morning-brief-static reva8-macro-dim-item';
