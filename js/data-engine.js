@@ -576,7 +576,7 @@ const DataEngine = {
       dimsEl.innerHTML = '';
       const dims = Array.isArray(macro.dimensions) ? macro.dimensions : [];
       if (dims.length) {
-        dimsEl.style.display = 'block';
+        dimsEl.style.display = '';
         dims.forEach((dim) => {
           const li = document.createElement('li');
           li.className = 'morning-brief-static reva8-macro-dim-item';
