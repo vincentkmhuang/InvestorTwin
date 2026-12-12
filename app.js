@@ -20,6 +20,7 @@ async function init() {
     await WorkflowEngine.loadResearch(id);
   }
 
+  bindBriefFontPicker();
   await bindMorningBriefPage();
   await bindTodayWorkspaceFromMorningBrief();
   await loadExplorerCardIds();
@@ -91,6 +92,21 @@ async function init() {
   } finally {
     applyingHistory = false;
   }
+}
+
+function bindBriefFontPicker() {
+  const brief = document.getElementById('brief');
+  const select = document.getElementById('briefFontSelect');
+  if (!brief || !select) return;
+  let saved = 'sans';
+  try { saved = localStorage.getItem('it-brief-font') || 'sans'; } catch (_) {}
+  if (!['sans', 'kai', 'ming'].includes(saved)) saved = 'sans';
+  brief.dataset.font = saved;
+  select.value = saved;
+  select.addEventListener('change', () => {
+    brief.dataset.font = select.value;
+    try { localStorage.setItem('it-brief-font', select.value); } catch (_) {}
+  });
 }
 
 async function bindMorningBriefPage() {
